@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Opened</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { max-width: 560px; margin: 4rem auto; padding: 0 1rem; text-align: center; }
+  .badge { display: inline-block; padding: .3rem .8rem; border-radius: 999px; background: #0060df; color: #fff; font-size: .9rem; }
+  code { font-size: 1.1rem; }
+  .home { display: inline-block; margin-top: 1.5rem; padding: .5rem 1rem; border-radius: 8px;
+          border: 1px solid #0060df; background: #0060df; color: #fff; text-decoration: none; font: inherit; }
+  .home:hover { filter: brightness(1.1); }
+</style>
+</head>
+<body>
+<p class="badge">Opened from a notification</p>
+<h1 id="label"></h1>
+<p>Loaded at <span id="time"></span></p>
+<a class="home" href="/">Back to localhost</a>
+<script>
+  const raw = location.search.slice(1).replace(/\+/g, " ");
+  let label;
+  try { label = decodeURIComponent(raw); } catch { label = raw; } // malformed %xx must not break the page
+  document.getElementById("label").textContent = label || "(no label)";
+  document.getElementById("time").textContent = new Date().toLocaleTimeString();
+</script>
+</body>
+</html>

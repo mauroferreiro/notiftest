@@ -1,0 +1,10 @@
+# Generated per machine: private VAPID key, push subscriptions, public key config
+sources/tools/push/vapid.json
+sources/tools/push/subscriptions.json
+sources/site/push/config.json
+
+# Exported push subscriptions (endpoint and keys are private)
+sources/tools/push/subscription*.json
+
+# Server logs and state
+sources/tools/.notiftest/

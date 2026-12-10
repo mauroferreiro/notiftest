@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="data:," />
+<title>Notification click test</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { max-width: 760px; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.4rem; margin-bottom: .25rem; }
+  .intro { opacity: .75; margin-top: 0; }
+  .group { border: 1px solid #8885; border-radius: 12px; padding: 1rem 1.1rem; margin: 1rem 0; }
+  .group h2 { font-size: 1rem; margin: 0 0 .2rem; }
+  .group p { margin: 0 0 .7rem; opacity: .7; font-size: .9rem; }
+  fieldset { border: 1px solid #8884; border-radius: 8px; margin: .5rem 0 0; padding: .3rem .7rem .5rem; }
+  .target { font-size: .85rem; opacity: .85; word-break: break-all; margin-top: .4rem; }
+  .target > div { margin: .15rem 0; }
+  legend { font-size: .85rem; opacity: .75; padding: 0 .3rem; }
+  button { font: inherit; font-weight: 500; padding: .5rem 1rem; margin: .2rem .3rem .2rem 0; border-radius: 999px;
+           border: 1px solid transparent; background: #0060df; color: #fff; cursor: pointer;
+           box-shadow: 0 1px 2px #0003; transition: background .15s, transform .05s, box-shadow .15s; }
+  button:hover { background: #0250bb; box-shadow: 0 2px 6px #0060df55; }
+  button:active { transform: translateY(1px); box-shadow: none; }
+  button:focus-visible { outline: 2px solid #0060df; outline-offset: 2px; }
+  button.secondary { background: #0060df1a; color: #0060df; border-color: #0060df33; box-shadow: none; }
+  button.secondary:hover { background: #0060df2e; border-color: #0060df66; box-shadow: none; }
+  @media (prefers-color-scheme: dark) {
+    button.secondary { color: #80b3ff; background: #80b3ff1f; border-color: #80b3ff40; }
+    button.secondary:hover { background: #80b3ff38; border-color: #80b3ff80; }
+    button:focus-visible { outline-color: #80b3ff; }
+  }
+  #permBanner { position: sticky; top: 2.6rem; z-index: 10; margin: 2.6rem 0 1rem; padding: .7rem 1rem; border-radius: 8px;
+                background: #c50042; color: #fff; font-weight: 600; }
+  #permBanner[hidden], .ff-only[hidden], .other-only[hidden] { display: none; }
+  .pushstatus { position: fixed; right: 1rem; top: .6rem; z-index: 11; padding: .25rem .75rem; border-radius: 999px;
+                font-size: .85rem; font-weight: 600; border: 1px solid; background: Canvas; }
+  .pushstatus::before { content: ""; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%;
+                        margin-right: .45rem; background: currentColor; }
+  .pushstatus.up { color: #0a7a3d; border-color: #12b76a99; }
+  .pushstatus.down { color: #c50042; border-color: #c5004299; }
+  .pushstatus.unknown { color: GrayText; border-color: #8886; }
+  @media (prefers-color-scheme: dark) {
+    .pushstatus.up { color: #4ade80; }
+    .pushstatus.down { color: #ff6b8f; }
+  }
+  #log { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; border-radius: 8px;
+         background: #8882; padding: .75rem 1rem; height: 12rem; overflow-y: auto; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div id="permBanner" hidden></div>
+<div id="pushStatus" class="pushstatus unknown">Push server: checking...</div>
+<h1>Notification click test</h1>
+<p class="intro ff-only">Press Configure once (allows notifications and registers the service workers), then click a button and prepare the window state before the toast shows (delay field). Click the toast and note where the page opens.</p>
+<div class="intro other-only" hidden>
+  <p style="margin-bottom:.3rem">This browser only sends the pushes, Firefox shows the toast. Steps:</p>
+  <ol style="margin-top:0">
+    <li>Open this page in Firefox and press the Configure button, so the service workers get installed.</li>
+    <li>Check them in <code>about:serviceworkers</code>, then close Firefox.</li>
+    <li>Come back to this browser and send the notifications.</li>
+  </ol>
+</div>
+
+<div>
+  <button id="perm" class="ff-only">Configure</button>  <label style="margin-left:1rem">Delay <input id="delay" type="number" min="0" value="0" style="width:4rem"> s</label></div>
+
+<section class="group ff-only">
+  <h2>Non-persistent</h2>
+  <p><code>new Notification()</code>, not stored, tied to a live page or worker. With <code>navigate</code> the creator is not involved, so one button covers both.</p>
+  <fieldset>
+    <legend>With navigate</legend>
+    <button class="secondary" id="np-nav">Send with navigate</button>
+    <div class="target">
+      <div><b>navigate</b> → <code id="np-nav-url"></code></div>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>No navigate · click event goes to the creator</legend>
+    <button class="secondary" id="page">Page</button>
+    <button class="secondary" id="worker">Dedicated worker</button>
+  </fieldset>
+</section>
+
+<section class="group">
+  <h2>Persistent</h2>
+  <p class="ff-only"><code>showNotification()</code>, stored, handled by a service worker. With <code>navigate</code> the service worker is not involved, so one button covers both kinds (it uses the worker with a handler, so the log shows it gets no click).</p>
+  <div id="helperBox" class="ff-only" style="margin:.5rem 0 1rem; padding:.6rem .9rem; border-radius:8px; background:#8881; font-size:.9rem">
+    <div id="helperInfo">Notification helper: checking...</div>
+    <div style="margin-top:.4rem; color:GrayText">Compare the profile with "Profile Directory" in about:support.</div>
+  </div>
+  <fieldset class="ff-only">
+    <legend>With navigate</legend>
+    <button class="secondary" id="p-nav">Send with navigate</button>
+    <div class="target">
+      <div><b>navigate</b> → <code id="p-nav-url"></code></div>    </div>
+  </fieldset>
+  <fieldset>
+    <legend>No navigate · click event goes to the service worker</legend>
+    <button class="secondary" id="sw-handler">With handler (<code>openWindow(data)</code>)</button>
+    <button class="secondary" id="sw-nohandler">Without handler (scope <code>/ff/</code>)</button>
+  </fieldset>
+</section>
+
+<h2 style="font-size:1rem">Log <button class="secondary" id="clearLog" style="margin-left:.5rem">Clear</button></h2>
+<div id="log" aria-live="polite"></div>
+
+<script>
+  const $ = id => document.getElementById(id);
+  // Outside Firefox (the sender browser, Edge) only the two push buttons make sense: they need no local permission.
+  if (!navigator.userAgent.includes("Firefox")) {
+    document.querySelectorAll(".ff-only").forEach(el => { el.hidden = true; });
+    document.querySelectorAll(".other-only").forEach(el => { el.hidden = false; });
+  }
+  const logEl = $("log");
+  const log = msg => {
+    const t = new Date().toLocaleTimeString();
+    logEl.textContent += `[${t}] ${msg}\n`;
+    logEl.scrollTop = logEl.scrollHeight;
+  };
+  $("clearLog").addEventListener("click", () => { logEl.textContent = ""; });
+  const errText = e => e ? `${e.name ? e.name + ": " : ""}${e.message ?? e}` : "unknown error";
+  // The delay is remembered for the next time the page is opened (per origin, so per port).
+  const delayEl = $("delay");
+  try { delayEl.value = localStorage.getItem("notiftest.delay") ?? delayEl.value; } catch {}
+  delayEl.addEventListener("input", () => {
+    try { localStorage.setItem("notiftest.delay", delayEl.value); } catch {}
+  });
+  const base = location.origin + "/opened.html?";
+
+  if (!("Notification" in window) || !("serviceWorker" in navigator)) {
+    log("ERROR: Notification or ServiceWorker API missing. Serve this page from http://localhost (secure context).");
+  }
+
+  // Resolves to the registration once its worker is "activated", so showNotification() can be used.
+  const waitActive = reg => {
+    if (reg.active) return Promise.resolve(reg);
+    const w = reg.installing || reg.waiting;
+    if (!w) return Promise.reject(new Error("registration has no worker"));
+    return new Promise((resolve, reject) => {
+      const check = () => {
+        if (w.state === "activated") resolve(reg);
+        else if (w.state === "redundant") reject(new Error("service worker became redundant"));
+      };
+      w.addEventListener("statechange", check);
+      check();
+    });
+  };
+
+  // Failures are logged and resolve to null, so nothing is left as an unhandled rejection.
+  const register = (script, options, label) =>
+    navigator.serviceWorker.register(script, options)
+      .then(waitActive)
+      .catch(e => { log(`${label} registration failed: ${errText(e)}`); return null; });
+
+  // Registered only when "Configure" is pressed (registering again returns the same registration).
+  let root, ff;
+  const registerAll = () => {
+    root = register("sw.js", undefined, "sw.js");
+    ff = register("ff/sw-empty.js", { scope: "/ff/" }, "ff/sw-empty.js");
+  };
+
+  // The countdown starts at the click. Permission is checked at the click so the user sees why nothing shows.
+  // needsPermission is false for pushes: the toast shows in the subscribed Firefox, so this browser needs no permission.
+  const schedule = (label, navigate, action, data, expected, needsPermission = true) => {
+    if (needsPermission && (!("Notification" in window) || Notification.permission !== "granted")) {
+      log(`${label}: NOT scheduled, permission is "${"Notification" in window ? Notification.permission : "unavailable"}". Press "Configure" first.`);
+      return;
+    }
+    const seconds = Math.max(0, Number(delayEl.value) || 0);
+    log(`${label}: fires in ${seconds} s`);
+    setTimeout(() => {
+      Promise.resolve()
+        .then(action)
+        .then(() => log(`${label}: sent`))
+        .catch(e => log(`${label}: ERROR ${errText(e)}`));
+    }, seconds * 1000);
+  };
+
+  const pageNotify = (title, options) => () => {
+    const n = new Notification(title, options);
+    n.onshow = () => log(`${title}: shown`);
+    n.onerror = () => log(`${title}: error event`);
+    n.onclick = () => log(`${title}: click event received by the PAGE`);
+    return n;
+  };
+
+  const swNotify = (regPromise, title, options) => async () => {
+    const reg = await regPromise;
+    if (!reg) throw new Error('service worker not registered, press "Configure" first');
+    return reg.showNotification(title, options);
+  };
+
+  const worker = new Worker("notification-worker.js");
+  worker.onmessage = e => log(`worker ${e.data.type}: ${e.data.message ?? e.data.title ?? ""}`);
+  worker.onerror = e => log(`worker crashed: ${e.message || "(no message)"}`);
+
+  // Push receiver: once notifications are allowed, subscribe sw.js to Web Push by itself and hand the
+  // subscription to the push server (started on demand by the page server). Only in Firefox, so opening
+  // this page in the sender browser (Edge) never replaces Firefox's subscription.
+  // The push server listens on the page port + 1 unless `notiftest start --push-port N` says otherwise; the
+  // page server reports the real port.
+  let SERVER = `http://localhost:${Number(location.port || 80) + 1}`;
+  const pushReady = fetch("/__notiftest").then(r => r.json())
+    .then(d => { if (d.pushPort) SERVER = `http://localhost:${d.pushPort}`; }).catch(() => {});
+  // Is OUR push server answering on its port? (a foreign program on that port counts as down.) While it is not,
+  // the red banner says so; it disappears by itself once the server answers.
+  let pushDown = false;
+  const setPushStatus = up => {
+    pushDown = !up;
+    const el = $("pushStatus");
+    el.className = "pushstatus " + (up ? "up" : "down");
+    el.textContent = `Push server, port ${new URL(SERVER).port}: ${up ? "running" : "not running"}`;
+    updateBanner();
+  };
+  const checkPush = async () => {
+    await pushReady;
+    try {
+      const data = await (await fetch(`${SERVER}/status`, { signal: AbortSignal.timeout(1500) })).json();
+      setPushStatus(data.service === "notiftest-push");
+      showHelper(data.helper);
+    } catch { setPushStatus(false); showHelper(null); }
+  };
+  // The page cannot know its own profile, so it shows which profile each helper serves and the user compares it
+  // with about:support. Web content cannot open about:* pages, so the button copies the address instead.
+  const showHelper = h => {
+    const el = $("helperInfo");
+    if (h === null) { el.textContent = "Notification helper: unknown (push server not answering)"; return; }
+    if (h === undefined) { el.textContent = "Notification helper: unknown (the push server runs old code, run: notiftest restart)"; return; }
+    if (!h.supported) { el.textContent = "Notification helper: only on Windows"; return; }
+    if (!h.helpers.length) {
+      el.textContent = h.filtered
+        ? `Notification helper: none for this Firefox (${h.firefox}). ${h.otherHelpers} other helper(s) belong to other installs or profiles.`
+        : "Notification helper: not running (no notification-helper.exe process)";
+      return;
+    }
+    // One block per helper, one labelled line per field.
+    const row = (label, value, warn) => {
+      const line = document.createElement("div");
+      const b = document.createElement("strong");
+      b.textContent = label + ": ";
+      line.append(b, value);
+      if (warn) line.style.color = "#c50042";
+      return line;
+    };
+    el.replaceChildren(...h.helpers.map(x => {
+      const box = document.createElement("div");
+      box.title = `Firefox: ${x.firefoxDir ?? "unknown"}`;
+      box.append(
+        row("Notification helper", `running, PID ${x.pid}`),
+        row("Profile", x.profile ?? "unknown"));
+      // Only shown when something is wrong.
+      if (!x.uaid) box.append(row("Problem", "dom.push.userAgentID missing in prefs.js, the helper cannot connect", true));
+      return box;
+    }));
+  };
+  checkPush();
+  setInterval(checkPush, 5000);
+  // Each service worker registration has its own subscription: target "root" (sw.js) and "ff" (ff/sw-empty.js).
+  const subscribeTarget = async (regPromise, target) => {
+    try {
+      const reg = await regPromise;
+      if (!reg) return;
+      const cfg = await fetch("push/config.json");
+      if (!cfg.ok) throw new Error("push/config.json missing (run node push.mjs init)");
+      const { publicKey } = await cfg.json();
+      // A fresh registration can report its worker as activated before reg.active is set: wait for it, since
+      // a subscription made without an active worker is what leaves the target half configured.
+      for (let i = 0; i < 20 && !reg.active; i++) await new Promise(r => setTimeout(r, 150));
+      const subscribe = () => reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
+      let sub;
+      for (let attempt = 1; ; attempt++) {
+        try { sub = await subscribe(); break; } catch (e) {
+          if (attempt >= 4) throw e;
+          log(`push: ${target} subscribe failed (${errText(e)}), retry ${attempt}/3`);
+          // Only a key mismatch (init --force) needs the old subscription dropped. Dropping it on any other
+          // error could leave the server holding a dead endpoint if the next attempt fails too.
+          if (e.name === "InvalidStateError") await (await reg.pushManager.getSubscription())?.unsubscribe();
+          else await new Promise(r => setTimeout(r, 1000));
+        }
+      }
+      const res = await fetch(`${SERVER}/subscribe?target=${target}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sub.toJSON()),
+      });
+      if (!res.ok) throw new Error("push server answered " + res.status);
+      log(`push: ${target === "ff" ? "ff/sw-empty.js" : "sw.js"} ready`);
+    } catch (e) {
+      log(`push: ${target} setup failed, ${errText(e)}`);
+    }
+  };
+  const pushSubscribe = async () => {
+    if (!navigator.userAgent.includes("Firefox") || !("PushManager" in window)) return;
+    if (Notification.permission !== "granted") return;
+    await pushReady;
+    const started = await fetch("/__start-push", { method: "POST" }).then(r => r.json())
+      .catch(e => ({ running: false, error: errText(e) }));
+    checkPush();
+    if (!started.running) { log(`push: the push server is not running, ${started.error}`); return; }
+    await subscribeTarget(root, "root");
+    await subscribeTarget(ff, "ff");
+  };
+
+  // Firefox only shows the permission prompt after a user gesture, so it cannot be asked on load. Instead: a
+  // red banner while permission is missing, and the first click anywhere on the page asks for it.
+  const requestPerm = async () => {
+    try {
+      // Log first: the promise stays pending while the prompt is open, and the button would look dead.
+      const before = Notification.permission;
+      if (before === "default") log("permission: asking, answer the prompt");
+      log("permission: " + (before === "default" ? await Notification.requestPermission() : before));
+      registerAll();
+      const regs = await Promise.all([root, ff]);
+      log(regs.every(Boolean) ? "service workers: registered" : "service workers: registration failed");
+      await pushSubscribe();
+    } catch (e) {
+      log("permission ERROR: " + errText(e));
+    }
+    updateBanner();
+  };
+  const updateBanner = () => {
+    const banner = $("permBanner");
+    const perm = !navigator.userAgent.includes("Firefox") ? "granted" // sender browsers (Edge) need no permission
+      : "Notification" in window ? Notification.permission : "unavailable";
+    const showBanner = perm !== "granted" || pushDown;
+    document.title = (showBanner ? "⚠ " : "") + "Notification click test";
+    banner.hidden = !showBanner;
+    banner.textContent = perm === "denied"
+      ? "Notifications are BLOCKED for this site. Unblock them in the address bar (site permissions), then reload. Without it no push or toast arrives."
+      : perm !== "granted"
+      ? "Notifications are not allowed yet: no push or toast will arrive. Click anywhere (or \"Configure\") and accept the prompt."
+      : `${navigator.userAgent.includes("Firefox") ? "Press" : "Go to Firefox and press"} "Configure": the push server is not running yet (port ${new URL(SERVER).port}), so no push can be sent.`;
+  };
+  updateBanner();
+  $("perm").addEventListener("click", requestPerm);
+  if (navigator.userAgent.includes("Firefox") && "Notification" in window && Notification.permission === "default") {
+    // Any click counts as the gesture; the "Configure" button handles its own click.
+    document.addEventListener("click", e => {
+      if (e.target.closest("#perm") || Notification.permission !== "default") return;
+      requestPerm();
+    });
+  }
+
+  // The service worker reports the click it receives, so a click that never reaches it is visible too.
+  new BroadcastChannel("notiftest").onmessage = e => log(`service worker: ${e.data}`);
+
+  // The label is also what opened.html shows, so the opened page tells which case ran.
+  const NAV_EXPECTED = "navigate URL opens, no click event anywhere";
+
+  // Show next to each navigate button the page it should open (same strings as in the handlers below).
+  $("np-nav-url").textContent = base + "non-persistent-navigate";
+  $("p-nav-url").textContent = base + "persistent-navigate";
+  // The non-persistent navigate button uses the page; the parent does the same for a worker.
+  $("np-nav").onclick = () => schedule("non-persistent-navigate", base + "non-persistent-navigate",
+    pageNotify("Non-persistent + navigate", { body: "navigate: non-persistent-navigate", navigate: base + "non-persistent-navigate" }),
+    null, NAV_EXPECTED);
+  $("page").onclick = () => schedule("page", null,
+    pageNotify("Page", { body: "no navigate" }),
+    null, "click event in the PAGE, nothing opened");
+
+  $("worker").onclick = () => schedule("worker", null,
+    () => worker.postMessage({ title: "Worker", options: { body: "no navigate" } }),
+    null, "click event in the WORKER, nothing opened");
+
+  // data differs from navigate, so the opened page shows whether the SW (data) or navigate won.
+  $("p-nav").onclick = () => schedule("persistent-navigate", base + "persistent-navigate",
+    swNotify(root, "Persistent + navigate", { body: "navigate: persistent-navigate, data: persistent-openWindow", data: base + "persistent-openWindow", navigate: base + "persistent-navigate" }),
+    base + "persistent-openWindow", "navigate URL (persistent-navigate) opens, the SW gets NO click");
+  // Sends a Web Push through the local push server (started on demand). The subscribed Firefox shows it from
+  // the service worker of the target: "root" (sw.js) or "ff" (ff/sw-empty.js, no click handler).
+  const pushSend = (target, title, body, url) => async () => {
+    await pushReady;
+    const post = () => fetch(SERVER + "/send", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target, title, body, url }),
+    });
+    let res;
+    try { res = await post(); } catch {
+      const started = await (await fetch("/__start-push", { method: "POST" })).json();
+      checkPush();
+      if (!started.running) throw new Error(`the push server is not running, ${started.error}`);
+      res = await post();
+    }
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    if (data.status < 200 || data.status >= 300) throw new Error(`push service answered ${data.status}`);
+  };
+  $("sw-handler").onclick = () => schedule("sw-handler", null,
+    pushSend("root", "Service worker with handler", "no navigate, data: sw-handler-openWindow", base + "sw-handler-openWindow"),
+    base + "sw-handler-openWindow", "push delivered to the subscribed Firefox, notificationclick in sw.js, then it opens its data URL", false);
+  $("sw-nohandler").onclick = () => schedule("sw-nohandler", null,
+    pushSend("ff", "Service worker without handler", "no navigate"),
+    null, "push delivered to the subscribed Firefox, its SW gets the click but has no handler: record what opens (nothing, or the origin as fallback)", false);
+</script>
+</body>
+</html>
