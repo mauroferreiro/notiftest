@@ -5,7 +5,7 @@ Static test page to check what happens when you click a notification: where the 
 - `install/`: installers, one folder per system (`windows/`, `macos-linux/`), each with `install` and `uninstall`.
 - `sources/site/`: the test page (served on port 8000).
 - `sources/tools/`: the `notiftest` command (`notiftest.py`, plain Python) and its helpers.
-- `sources/docs/`: this README and the manual test checklist.
+- `sources/docs/`: this README and the push docs.
 
 ## Requirements
 - Windows, macOS or Linux.
@@ -57,10 +57,8 @@ The push server starts on demand on the page port + 1 (8000 -> 8001). To choose 
 Logs go to `sources/tools/.notiftest/`.
 
 ## Running the test
-Follow [CHECKLIST.md](CHECKLIST.md). In short:
 1. Open the page, press "Configure" and accept.
-2. Put the browser in the window state you want to test (see the checklist).
+2. Put the browser in the window state you want to test.
 3. Press a notification button, switch windows during the delay, then click the toast.
-4. Record where the page opened and the label it shows.
 
 If the log says `NOT scheduled` or `ERROR`, fix that first.

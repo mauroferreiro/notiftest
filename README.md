@@ -20,7 +20,7 @@ Open a new terminal, then:
 ```
 notiftest start
 ```
-Load `http://localhost:8000/` in the Firefox you want to test and follow [the checklist](sources/docs/CHECKLIST.md).
+Load `http://localhost:8000/` in the Firefox you want to test.
 
 ## Update
 ```
@@ -31,7 +31,6 @@ No reinstall needed: the `notiftest` command points to your clone.
 ## Docs
 - [Usage and commands](sources/docs/README.md)
 - [Push tests](sources/docs/PUSH.md)
-- [Manual test checklist](sources/docs/CHECKLIST.md)
 
 ## License
 MPL-2.0
