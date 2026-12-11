@@ -57,6 +57,10 @@
   .toast[hidden] { display: none; }
   .toast.ok { background: #0a7a3d; }
   .toast.error { background: #c50042; }
+  a.linkbtn { display: inline-block; padding: .5rem 1rem; border-radius: 999px; text-decoration: none; font-weight: 500;
+              background: #0060df1a; color: #0060df; border: 1px solid #0060df33; transition: background .15s; }
+  a.linkbtn:hover { background: #0060df2e; border-color: #0060df66; }
+  @media (prefers-color-scheme: dark) { a.linkbtn { color: #80b3ff; background: #80b3ff1f; border-color: #80b3ff40; } }
   #log { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; border-radius: 8px;
          background: #8882; padding: .75rem 1rem; height: 12rem; overflow-y: auto; white-space: pre-wrap; }
 </style>
@@ -100,9 +104,6 @@
 <section class="group">
   <h2>Persistent</h2>
   <p class="ff-only"><code>showNotification()</code>, stored, handled by a service worker. With <code>navigate</code> the service worker is not involved, so one button covers both kinds (it uses the worker with a handler, so the log shows it gets no click).</p>
-  <div class="ff-only" style="margin:.5rem 0 1rem; padding:.6rem .9rem; border-radius:8px; background:#8881; font-size:.9rem">
-    Notification helper: only available in the local version (<code>notiftest start</code>), it needs to inspect processes on your machine.
-  </div>
   <fieldset class="ff-only">
     <legend>With navigate</legend>
     <button class="secondary" id="p-nav">Send with navigate</button>
@@ -120,6 +121,12 @@
       <button class="secondary" id="sw-nohandler-cmd" title="Copy a terminal command that sends this push (no second browser)">Copy command</button>
     </span>
   </fieldset>
+</section>
+
+<section class="group ff-only">
+  <h2>Notification storage</h2>
+  <p>The persistent notifications Firefox has stored for this origin (<code>notificationstore.json</code>), on a full page that refreshes itself.</p>
+  <a class="linkbtn" href="notificationsstorage/">Open notification storage →</a>
 </section>
 
 <h2 style="font-size:1rem">Log <button class="secondary" id="clearLog" style="margin-left:.5rem">Clear</button></h2>
@@ -145,7 +152,9 @@
   window.addEventListener("load", () => setTimeout(() => { if (!window.notiftestReady) scriptFailed("it did not run"); }, 1500));
 </script>
 <script type="module">
-  import { decodePairing, encodePairing, generateVapidKeys, importSigningKey, isPairingCode, publicKeyFromJwk, sendPush } from "./webpush.js";
+  // The ?v= makes browsers fetch a fresh webpush.js: without it a cached older copy can meet a newer index.html
+  // and fail with "does not provide an export". Raise it whenever webpush.js changes.
+  import { decodePairing, encodePairing, generateVapidKeys, importSigningKey, isPairingCode, publicKeyFromJwk, sendPush } from "./webpush.js?v=2";
   window.notiftestReady = true;
   const $ = id => document.getElementById(id);
   const isFirefox = navigator.userAgent.includes("Firefox");
@@ -170,6 +179,7 @@
   };
   $("toast").onclick = () => { $("toast").hidden = true; };
   const errText = e => e ? `${e.name ? e.name + ": " : ""}${e.message ?? e}` : "unknown error";
+
   // The delay is remembered for the next time the page is opened (per origin, so per port).
   const delayEl = $("delay");
   try { delayEl.value = localStorage.getItem("notiftest.delay") ?? delayEl.value; } catch {}
@@ -246,19 +256,15 @@
       log(`${label}: NOT scheduled, permission is "${"Notification" in window ? Notification.permission : "unavailable"}". Press "Configure" first.`);
       return;
     }
+    const id = nextId();
     const seconds = Math.max(0, Number(delayEl.value) || 0);
-    const count = Math.max(1, Math.floor(Number(countEl.value)) || 1);
-    // Each of the count notifications gets its own ID, so they are told apart in the toasts and the log.
-    for (let i = 0; i < count; i++) {
-      const id = nextId();
-      log(`${label} #${id}: fires in ${seconds} s`);
-      setTimeout(() => {
-        Promise.resolve()
-          .then(() => action(id))
-          .then(() => log(`${label} #${id}: sent`))
-          .catch(e => log(`${label} #${id}: ERROR ${errText(e)}`));
-      }, seconds * 1000);
-    }
+    log(`${label} #${id}: fires in ${seconds} s`);
+    setTimeout(() => {
+      Promise.resolve()
+        .then(() => action(id))
+        .then(() => log(`${label} #${id}: sent`))
+        .catch(e => log(`${label} #${id}: ERROR ${errText(e)}`));
+    }, seconds * 1000);
   };
 
   const pageNotify = (title, options) => id => {
@@ -485,13 +491,13 @@
   // Sends a Web Push straight to the push service of the subscribed Firefox (the page does the VAPID signing and
   // the encryption). Firefox shows it from the service worker of the target: "root" (sw.js) or "ff"
   // (ff/sw-empty.js, no click handler).
-  const pushSend = (target, title, body, url) => async () => {
+  const pushSend = (target, title, body, url) => async id => {
     const pairing = await loadPairing();
     if (!pairing) throw new Error(isFirefox ? 'not configured, press "Configure" first'
       : 'this browser is not paired: press "Configure" in Firefox, then "Configure" here');
     const sub = pairing.subs[target];
     if (!sub) throw new Error(`the pairing has no ${target} subscription: press "Configure" in Firefox, then here`);
-    const payload = JSON.stringify({ title: title || "Push test", body: body || "", data: url || undefined });
+    const payload = JSON.stringify({ title: titled(id, title || "Push test"), body: body || "", data: url || undefined });
     const res = await sendPush(sub, payload, pairing, { ttl: 3600 });
     if (res.status < 200 || res.status >= 300) {
       throw new Error(`push service answered ${res.status}${res.text ? ": " + res.text : ""}` +
