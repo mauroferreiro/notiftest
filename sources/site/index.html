@@ -82,7 +82,9 @@
 </div>
 
 <div>
-  <button id="perm">Configure</button>  <label style="margin-left:1rem">Delay <input id="delay" type="number" min="0" value="0" style="width:4rem"> s</label></div>
+  <button id="perm">Configure</button>  <label style="margin-left:1rem">Delay <input id="delay" type="number" min="0" value="0" style="width:4rem"> s</label>
+  <a class="linkbtn ff-only" href="notificationsstorage/" style="float:right" title="Persistent notifications stored by Firefox for this origin (notificationstore.json)">Notification storage →</a>
+</div>
 
 <section class="group ff-only">
   <h2>Non-persistent</h2>
@@ -123,12 +125,6 @@
   </fieldset>
 </section>
 
-<section class="group ff-only">
-  <h2>Notification storage</h2>
-  <p>The persistent notifications Firefox has stored for this origin (<code>notificationstore.json</code>), on a full page that refreshes itself.</p>
-  <a class="linkbtn" href="notificationsstorage/">Open notification storage →</a>
-</section>
-
 <h2 style="font-size:1rem">Log <button class="secondary" id="clearLog" style="margin-left:.5rem">Clear</button></h2>
 <div id="log" aria-live="polite"></div>
 
@@ -165,19 +161,6 @@
     logEl.scrollTop = logEl.scrollHeight;
   };
   $("clearLog").addEventListener("click", () => { logEl.textContent = ""; });
-  // A small message box at the bottom of the page for the result of Configure (also written to the log).
-  // Click it to close it; errors stay longer than successes.
-  let toastTimer;
-  const toast = (msg, kind = "ok") => {
-    const el = $("toast");
-    el.textContent = msg;
-    el.className = "toast " + kind;
-    el.hidden = false;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.hidden = true; }, kind === "ok" ? 5000 : 15000);
-    log((kind === "ok" ? "" : "ERROR ") + msg);
-  };
-  $("toast").onclick = () => { $("toast").hidden = true; };
   const errText = e => e ? `${e.name ? e.name + ": " : ""}${e.message ?? e}` : "unknown error";
 
   // The delay is remembered for the next time the page is opened (per origin, so per port).
@@ -386,7 +369,6 @@
       return null;
     }
   };
-  // Resolves to true when both targets are subscribed and known to the push server.
   const pushSubscribe = async () => {
     if (!isFirefox || !("PushManager" in window)) return;
     if (Notification.permission !== "granted") return;
@@ -419,8 +401,7 @@
       registerAll();
       const regs = await Promise.all([root, ff]);
       log(regs.every(Boolean) ? "service workers: registered" : "service workers: registration failed");
-      if (await pushSubscribe()) toast("Configured: service workers registered and push ready.");
-      else if (Notification.permission === "granted") toast("Push setup failed (see the log). Press Configure to try again.", "error");
+      await pushSubscribe();
     } catch (e) {
       log("permission ERROR: " + errText(e));
     }
