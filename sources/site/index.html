@@ -150,7 +150,7 @@
 <script type="module">
   // The ?v= makes browsers fetch a fresh webpush.js: without it a cached older copy can meet a newer index.html
   // and fail with "does not provide an export". Raise it whenever webpush.js changes.
-  import { decodePairing, encodePairing, generateVapidKeys, importSigningKey, isPairingCode, publicKeyFromJwk, sendPush } from "./webpush.js?v=2";
+  import { decodePairing, encodePairing, encryptPayload, generateVapidKeys, importSigningKey, isPairingCode, publicKeyFromJwk, sendPush, vapidHeader } from "./webpush.js?v=2";
   window.notiftestReady = true;
   const $ = id => document.getElementById(id);
   const isFirefox = navigator.userAgent.includes("Firefox");
@@ -476,11 +476,18 @@
     }
   };
   // The encrypted push for the "Copy command" buttons: { endpoint, authorization (VAPID header), body (Uint8Array) }.
-  // The push server encrypts and signs it, since it holds the VAPID key. (This is the only part of "Copy command"
-  // that differs between the local page and the one hosted on Quick.)
+  // This page encrypts and signs it with the key of the pairing, like pushSend. (This is the only part of "Copy
+  // command" that differs between the local page and the one hosted on Quick.)
   const preparePush = async (target, title, body, url) => {
-    const data = await pushRequest("/command", { target, title, body, url });
-    return { endpoint: data.endpoint, authorization: data.authorization, body: Uint8Array.from(atob(data.body), c => c.charCodeAt(0)) };
+    const pairing = await loadPairing();
+    const sub = pairing?.subs?.[target];
+    if (!sub) throw new Error('not paired: press "Configure" in Firefox first (and here, if this is not Firefox)');
+    const payload = JSON.stringify({ title: titled(nextId(), title), body: body || "", data: url || undefined });
+    return {
+      endpoint: sub.endpoint,
+      authorization: await vapidHeader(sub.endpoint, pairing.signingKey, pairing.publicKey, "mailto:notiftest@example.com"),
+      body: await encryptPayload(payload, sub.keys.p256dh, sub.keys.auth),
+    };
   };
   // Copies a terminal command that sends the same push without a second browser (see pushcommand.js).
   const copyCommand = (target, title, body, url) => async () => {
