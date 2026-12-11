@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+<meta name="quick-nav" content="off" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <link rel="icon" href="data:," />
 <title>Notification click test</title>
@@ -49,31 +50,24 @@
     .pushstatus.up { color: #4ade80; }
     .pushstatus.down { color: #ff6b8f; }
   }
-  .toast { position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%); z-index: 20; max-width: min(34rem, 92vw);
-           padding: .7rem 1.1rem; border-radius: 10px; color: #fff; font-weight: 600; box-shadow: 0 4px 16px #0005; cursor: pointer; }
-  .toast[hidden] { display: none; }
-  .toast.ok { background: #0a7a3d; }
-  .toast.error { background: #c50042; }
-  a.linkbtn { display: inline-block; padding: .5rem 1rem; border-radius: 999px; text-decoration: none; font-weight: 500;
-              background: #0060df1a; color: #0060df; border: 1px solid #0060df33; transition: background .15s; }
-  a.linkbtn:hover { background: #0060df2e; border-color: #0060df66; }
-  @media (prefers-color-scheme: dark) { a.linkbtn { color: #80b3ff; background: #80b3ff1f; border-color: #80b3ff40; } }
+  textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: .8rem;
+             border: 1px solid #8884; border-radius: 8px; padding: .5rem; margin-bottom: .3rem; background: Field; color: FieldText; }
   #log { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; border-radius: 8px;
          background: #8882; padding: .75rem 1rem; height: 12rem; overflow-y: auto; white-space: pre-wrap; }
 </style>
 </head>
 <body>
 <div id="permBanner" hidden></div>
-<div id="pushStatus" class="pushstatus unknown">Push server: checking...</div>
-<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<div id="pushStatus" class="pushstatus unknown">Push: checking...</div>
 <h1>Notification click test</h1>
 <p class="intro ff-only">Press Configure once (allows notifications and registers the service workers), then click a button and prepare the window state before the toast shows (delay field). Click the toast and note where the page opens.</p>
 <div class="intro other-only" hidden>
   <p style="margin-bottom:.3rem">This browser only sends the pushes, Firefox shows the toast. Steps:</p>
   <ol style="margin-top:0">
-    <li>Open this page in Firefox and press the Configure button, so the service workers get installed.</li>
-    <li>Check them in <code>about:serviceworkers</code>, then close Firefox.</li>
-    <li>Come back to this browser and send the notifications.</li>
+    <li>Open this page in Firefox and press Configure, so the service workers get installed. Firefox copies the pairing code to the clipboard by itself.</li>
+    <li>Press Configure here (allow the clipboard access the first time): this browser reads the code and pairs.</li>
+    <li>Check the workers in <code>about:serviceworkers</code>, then close Firefox.</li>
+    <li>Send the notifications from this browser.</li>
   </ol>
 </div>
 
@@ -81,6 +75,24 @@
   <button id="perm" class="ff-only">Configure</button>  <label style="margin-left:1rem">Delay <input id="delay" type="number" min="0" value="0" style="width:4rem"> s</label>
   <a class="linkbtn ff-only" href="notificationsstorage/" style="float:right" title="Persistent notifications stored by Firefox for this origin (notificationstore.json)">Notification storage →</a>
 </div>
+
+<section class="group ff-only" id="pairOut" hidden>
+  <h2>Pairing code</h2>
+  <p id="pairHint">Firefox copies it to the clipboard after Configure; press Configure in the sender browser to pair. It holds the push key, so do not share it. If the automatic copy fails, use Copy.</p>
+  <button class="secondary" id="pairCopy">Copy</button>
+  <details style="margin-top:.5rem"><summary>Show the code</summary><textarea id="pairCode" readonly rows="3"></textarea></details>
+</section>
+
+<section class="group other-only" hidden>
+  <h2>Pair with Firefox</h2>
+  <p id="pairState">Not paired.</p>
+  <button id="pairPaste">Configure</button>
+  <button class="secondary" id="pairForget">Forget</button>
+  <details style="margin-top:.5rem"><summary>Paste the code by hand</summary>
+    <textarea id="pairIn" rows="3" placeholder="Paste the pairing code from Firefox"></textarea>
+    <button class="secondary" id="pairImport">Import</button>
+  </details>
+</section>
 
 <section class="group ff-only">
   <h2>Non-persistent</h2>
@@ -102,9 +114,8 @@
 <section class="group">
   <h2>Persistent</h2>
   <p class="ff-only"><code>showNotification()</code>, stored, handled by a service worker. With <code>navigate</code> the service worker is not involved, so one button covers both kinds (it uses the worker with a handler, so the log shows it gets no click).</p>
-  <div id="helperBox" class="ff-only" style="margin:.5rem 0 1rem; padding:.6rem .9rem; border-radius:8px; background:#8881; font-size:.9rem">
-    <div id="helperInfo">Notification helper: checking...</div>
-    <div style="margin-top:.4rem; color:GrayText">Compare the profile with "Profile Directory" in about:support.</div>
+  <div class="ff-only" style="margin:.5rem 0 1rem; padding:.6rem .9rem; border-radius:8px; background:#8881; font-size:.9rem">
+    Notification helper: only available in the local version (<code>notiftest start</code>), it needs to inspect processes on your machine.
   </div>
   <fieldset class="ff-only">
     <legend>With navigate</legend>
@@ -128,10 +139,12 @@
 <h2 style="font-size:1rem">Log <button class="secondary" id="clearLog" style="margin-left:.5rem">Clear</button></h2>
 <div id="log" aria-live="polite"></div>
 
-<script>
+<script type="module">
+  import { decodePairing, encodePairing, generateVapidKeys, importSigningKey, publicKeyFromJwk, sendPush } from "./webpush.js";
   const $ = id => document.getElementById(id);
+  const isFirefox = navigator.userAgent.includes("Firefox");
   // Outside Firefox (the sender browser, Edge) only the two push buttons make sense: they need no local permission.
-  if (!navigator.userAgent.includes("Firefox")) {
+  if (!isFirefox) {
     document.querySelectorAll(".ff-only").forEach(el => { el.hidden = true; });
     document.querySelectorAll(".other-only").forEach(el => { el.hidden = false; });
   }
@@ -165,7 +178,7 @@
   const base = location.origin + "/opened.html?";
 
   if (!("Notification" in window) || !("serviceWorker" in navigator)) {
-    log("ERROR: Notification or ServiceWorker API missing. Serve this page from http://localhost (secure context).");
+    log("ERROR: Notification or ServiceWorker API missing. Serve this page over HTTPS (or from http://localhost).");
   }
 
   // Resolves to the registration once its worker is "activated", so showNotification() can be used.
@@ -231,75 +244,96 @@
   worker.onmessage = e => log(`worker ${e.data.type}: ${e.data.message ?? e.data.title ?? ""}`);
   worker.onerror = e => log(`worker crashed: ${e.message || "(no message)"}`);
 
-  // Push receiver: once notifications are allowed, subscribe sw.js to Web Push by itself and hand the
-  // subscription to the push server (started on demand by the page server). Only in Firefox, so opening
-  // this page in the sender browser (Edge) never replaces Firefox's subscription.
-  // The push server listens on the page port + 1 unless `notiftest start --push-port N` says otherwise; the
-  // page server reports the real port.
-  let SERVER = `http://localhost:${Number(location.port || 80) + 1}`;
-  const pushReady = fetch("/__notiftest").then(r => r.json())
-    .then(d => { if (d.pushPort) SERVER = `http://localhost:${d.pushPort}`; }).catch(() => {});
-  // Is OUR push server answering on its port? (a foreign program on that port counts as down.) While it is not,
-  // the red banner says so; it disappears by itself once the server answers.
-  let pushDown = false;
-  const setPushStatus = up => {
-    pushDown = !up;
+  // Push without a server. The receiving Firefox owns the VAPID key pair and the subscriptions. The sending
+  // browser (Edge...) gets them once through a pairing code that the user copies by hand, so nothing is stored in
+  // Quick. The sender keeps the key in IndexedDB as a non-extractable key and posts to the push service itself.
+  let dbPromise;
+  const idb = () => dbPromise ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open("notiftest", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("kv");
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  const idbDo = async (mode, fn) => {
+    const db = await idb();
+    return new Promise((resolve, reject) => {
+      const req = fn(db.transaction("kv", mode).objectStore("kv"));
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  };
+  // { signingKey, publicKey, subs: { root, ff } } or undefined.
+  const loadPairing = () => idbDo("readonly", s => s.get("pairing")).catch(() => undefined);
+  const savePairing = async code => {
+    const { privateJwk, publicKey, subs } = decodePairing(code);
+    const signingKey = await importSigningKey(privateJwk);
+    await idbDo("readwrite", s => s.put({ signingKey, publicKey, subs }, "pairing"));
+    return subs;
+  };
+
+  let pushDown = true;
+  const refreshPairing = async () => {
+    const p = await loadPairing();
+    pushDown = !p;
     const el = $("pushStatus");
-    el.className = "pushstatus " + (up ? "up" : "down");
-    el.textContent = `Push server, port ${new URL(SERVER).port}: ${up ? "running" : "not running"}`;
+    el.className = "pushstatus " + (p ? "up" : "down");
+    el.textContent = `Push: ${p ? (isFirefox ? "configured" : "paired") : (isFirefox ? "not configured" : "not paired")}`;
+    $("pairState").textContent = p
+      ? `Paired: sw.js and ff/sw-empty.js subscriptions on ${new URL(p.subs.root.endpoint).host}.`
+      : "Not paired.";
     updateBanner();
   };
-  const checkPush = async () => {
-    await pushReady;
-    try {
-      const data = await (await fetch(`${SERVER}/status`, { signal: AbortSignal.timeout(1500) })).json();
-      setPushStatus(data.service === "notiftest-push");
-      showHelper(data.helper);
-    } catch { setPushStatus(false); showHelper(null); }
+
+  const showCode = code => { $("pairCode").value = code; $("pairOut").hidden = false; };
+  if (isFirefox) {
+    try { const saved = localStorage.getItem("notiftest.pairing"); if (saved) showCode(saved); } catch {}
+  }
+  // Firefox copies the code right after the Configure click (the browser only allows it shortly after a click);
+  // the Copy button is the fallback when that window has passed.
+  const copyCode = async code => {
+    try { await navigator.clipboard.writeText(code); return true; } catch { return false; }
   };
-  // The page cannot know its own profile, so it shows which profile each helper serves and the user compares it
-  // with about:support. Web content cannot open about:* pages, so the button copies the address instead.
-  const showHelper = h => {
-    const el = $("helperInfo");
-    if (h === null) { el.textContent = "Notification helper: unknown (push server not answering)"; return; }
-    if (h === undefined) { el.textContent = "Notification helper: unknown (the push server runs old code, run: notiftest restart)"; return; }
-    if (!h.supported) { el.textContent = "Notification helper: only on Windows"; return; }
-    if (!h.helpers.length) {
-      el.textContent = h.filtered
-        ? `Notification helper: none for this Firefox (${h.firefox}). ${h.otherHelpers} other helper(s) belong to other installs or profiles.`
-        : "Notification helper: not running (no notification-helper.exe process)";
+  $("pairCopy").onclick = async () => {
+    log((await copyCode($("pairCode").value)) ? "pairing code copied. Press Configure in the sender browser."
+      : "copy failed, open \"Show the code\" and copy it by hand");
+  };
+  const importCode = async code => {
+    try {
+      const subs = await savePairing(code);
+      log(`pairing: done (push service ${new URL(subs.root.endpoint).host})`);
+      return true;
+    } catch (e) {
+      log("pairing ERROR: " + errText(e));
+      return false;
+    } finally { refreshPairing(); }
+  };
+  // Sender browser: Configure reads the code Firefox left in the clipboard (the browser asks to allow it once).
+  $("pairPaste").onclick = async () => {
+    let text;
+    try { text = await navigator.clipboard.readText(); } catch (e) {
+      log(`pairing: cannot read the clipboard (${errText(e)}). Allow the clipboard for this site, or paste the code by hand below.`);
       return;
     }
-    // One block per helper, one labelled line per field.
-    const row = (label, value, warn) => {
-      const line = document.createElement("div");
-      const b = document.createElement("strong");
-      b.textContent = label + ": ";
-      line.append(b, value);
-      if (warn) line.style.color = "#c50042";
-      return line;
-    };
-    el.replaceChildren(...h.helpers.map(x => {
-      const box = document.createElement("div");
-      box.title = `Firefox: ${x.firefoxDir ?? "unknown"}`;
-      box.append(
-        row("Notification helper", `running, PID ${x.pid}`),
-        row("Profile", x.profile ?? "unknown"));
-      // Only shown when something is wrong.
-      if (!x.uaid) box.append(row("Problem", "dom.push.userAgentID missing in prefs.js, the helper cannot connect", true));
-      return box;
-    }));
+    if (await importCode(text)) {
+      // The key must not stay in the clipboard. (Windows clipboard history, Win+V, may still keep a copy.)
+      if (await copyCode("")) log("pairing: clipboard cleared");
+    }
   };
-  checkPush();
-  setInterval(checkPush, 5000);
+  $("pairImport").onclick = async () => {
+    if (await importCode($("pairIn").value)) $("pairIn").value = "";
+  };
+  $("pairForget").onclick = async () => {
+    await idbDo("readwrite", s => s.delete("pairing")).catch(() => {});
+    log("pairing: forgotten");
+    refreshPairing();
+  };
+
   // Each service worker registration has its own subscription: target "root" (sw.js) and "ff" (ff/sw-empty.js).
-  const subscribeTarget = async (regPromise, target) => {
+  // Resolves to the subscription as plain JSON, or null when it failed (already logged).
+  const subscribeTarget = async (regPromise, target, publicKey) => {
     try {
       const reg = await regPromise;
-      if (!reg) return;
-      const cfg = await fetch("push/config.json");
-      if (!cfg.ok) throw new Error("push/config.json missing (run node push.mjs init)");
-      const { publicKey } = await cfg.json();
+      if (!reg) return null;
       // A fresh registration can report its worker as activated before reg.active is set: wait for it, since
       // a subscription made without an active worker is what leaves the target half configured.
       for (let i = 0; i < 20 && !reg.active; i++) await new Promise(r => setTimeout(r, 150));
@@ -309,35 +343,42 @@
         try { sub = await subscribe(); break; } catch (e) {
           if (attempt >= 4) throw e;
           log(`push: ${target} subscribe failed (${errText(e)}), retry ${attempt}/3`);
-          // Only a key mismatch (init --force) needs the old subscription dropped. Dropping it on any other
-          // error could leave the server holding a dead endpoint if the next attempt fails too.
+          // Only a key mismatch (a subscription made with another key) needs the old subscription dropped.
+          // Dropping it on any other error could lose a good one if the next attempt fails too.
           if (e.name === "InvalidStateError") await (await reg.pushManager.getSubscription())?.unsubscribe();
           else await new Promise(r => setTimeout(r, 1000));
         }
       }
-      const res = await fetch(`${SERVER}/subscribe?target=${target}`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sub.toJSON()),
-      });
-      if (!res.ok) throw new Error("push server answered " + res.status);
-      log(`push: ${target === "ff" ? "ff/sw-empty.js" : "sw.js"} ready`);
-      return true;
+      log(`push: ${target === "ff" ? "ff/sw-empty.js" : "sw.js"} subscribed`);
+      return sub.toJSON();
     } catch (e) {
       log(`push: ${target} setup failed, ${errText(e)}`);
-      return false;
+      return null;
     }
   };
   // Resolves to true when both targets are subscribed and known to the push server.
   const pushSubscribe = async () => {
-    if (!navigator.userAgent.includes("Firefox") || !("PushManager" in window)) return false;
-    if (Notification.permission !== "granted") return false;
-    await pushReady;
-    const started = await fetch("/__start-push", { method: "POST" }).then(r => r.json())
-      .catch(e => ({ running: false, error: errText(e) }));
-    checkPush();
-    if (!started.running) { log(`push: the push server is not running, ${started.error}`); return false; }
-    const rootOk = await subscribeTarget(root, "root");
-    const ffOk = await subscribeTarget(ff, "ff");
-    return rootOk && ffOk;
+    if (!isFirefox || !("PushManager" in window)) return;
+    if (Notification.permission !== "granted") return;
+    // The key pair is made once and kept in this Firefox, so pressing Configure again keeps the subscriptions.
+    let jwk = null;
+    try { jwk = JSON.parse(localStorage.getItem("notiftest.vapid")); } catch {}
+    if (!jwk) {
+      jwk = (await generateVapidKeys()).privateJwk;
+      try { localStorage.setItem("notiftest.vapid", JSON.stringify(jwk)); } catch {}
+    }
+    const publicKey = publicKeyFromJwk(jwk);
+    const rootSub = await subscribeTarget(root, "root", publicKey);
+    const ffSub = await subscribeTarget(ff, "ff", publicKey);
+    if (!rootSub || !ffSub) { log("push: setup incomplete, no pairing code"); return; }
+    const code = encodePairing({ privateJwk: jwk, subs: { root: rootSub, ff: ffSub } });
+    await savePairing(code); // this Firefox can send pushes too
+    try { localStorage.setItem("notiftest.pairing", code); } catch {}
+    showCode(code);
+    log((await copyCode(code))
+      ? "push: ready, pairing code copied to the clipboard. Press Configure in the browser that sends the pushes."
+      : "push: ready, but the code could not be copied by itself: press Copy, then Configure in the sender browser.");
+    refreshPairing();
   };
 
   // Firefox only shows the permission prompt after a user gesture, so it cannot be asked on load. Instead: a
@@ -360,7 +401,7 @@
   };
   const updateBanner = () => {
     const banner = $("permBanner");
-    const perm = !navigator.userAgent.includes("Firefox") ? "granted" // sender browsers (Edge) need no permission
+    const perm = !isFirefox ? "granted" // sender browsers (Edge) need no permission
       : "Notification" in window ? Notification.permission : "unavailable";
     const showBanner = perm !== "granted" || pushDown;
     document.title = (showBanner ? "⚠ " : "") + "Notification click test";
@@ -369,11 +410,13 @@
       ? "Notifications are BLOCKED for this site. Unblock them in the address bar (site permissions), then reload. Without it no push or toast arrives."
       : perm !== "granted"
       ? "Notifications are not allowed yet: no push or toast will arrive. Click anywhere (or \"Configure\") and accept the prompt."
-      : `${navigator.userAgent.includes("Firefox") ? "Press" : "Go to Firefox and press"} "Configure": the push server is not running yet (port ${new URL(SERVER).port}), so no push can be sent.`;
+      : isFirefox
+      ? "Press \"Configure\" to set up push: until then no push can be sent."
+      : "This browser is not paired with Firefox, so no push can be sent. Press \"Configure\" in Firefox (it copies the pairing code), then press \"Configure\" here.";
   };
-  updateBanner();
+  refreshPairing();
   $("perm").addEventListener("click", requestPerm);
-  if (navigator.userAgent.includes("Firefox") && "Notification" in window && Notification.permission === "default") {
+  if (isFirefox && "Notification" in window && Notification.permission === "default") {
     // Any click counts as the gesture; the "Configure" button handles its own click.
     document.addEventListener("click", e => {
       if (e.target.closest("#perm") || Notification.permission !== "default") return;
@@ -406,28 +449,22 @@
   $("p-nav").onclick = () => schedule("persistent-navigate", base + "persistent-navigate",
     swNotify(root, "Persistent + navigate", { body: "navigate: persistent-navigate, data: persistent-openWindow", data: base + "persistent-openWindow", navigate: base + "persistent-navigate" }),
     base + "persistent-openWindow", "navigate URL (persistent-navigate) opens, the SW gets NO click");
-  // Calls the local push server (started on demand) and returns its JSON answer.
-  const pushRequest = async (path, payload) => {
-    await pushReady;
-    const post = () => fetch(SERVER + path, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
-    });
-    let res;
-    try { res = await post(); } catch {
-      const started = await (await fetch("/__start-push", { method: "POST" })).json();
-      checkPush();
-      if (!started.running) throw new Error(`the push server is not running, ${started.error}`);
-      res = await post();
-    }
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error);
-    return data;
-  };
-  // Sends a Web Push through the local push server. The subscribed Firefox shows it from the service worker of the
-  // target: "root" (sw.js) or "ff" (ff/sw-empty.js, no click handler).
+  // Sends a Web Push straight to the push service of the subscribed Firefox (the page does the VAPID signing and
+  // the encryption). Firefox shows it from the service worker of the target: "root" (sw.js) or "ff"
+  // (ff/sw-empty.js, no click handler).
   const pushSend = (target, title, body, url) => async () => {
-    const data = await pushRequest("/send", { target, title, body, url });
-    if (data.status < 200 || data.status >= 300) throw new Error(`push service answered ${data.status}`);
+    const pairing = await loadPairing();
+    if (!pairing) throw new Error(isFirefox ? 'not configured, press "Configure" first'
+      : 'this browser is not paired: press "Configure" in Firefox, then "Configure" here');
+    const sub = pairing.subs[target];
+    if (!sub) throw new Error(`the pairing has no ${target} subscription: press "Configure" in Firefox, then here`);
+    const payload = JSON.stringify({ title: title || "Push test", body: body || "", data: url || undefined });
+    const res = await sendPush(sub, payload, pairing, { ttl: 3600 });
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(`push service answered ${res.status}${res.text ? ": " + res.text : ""}` +
+        (res.status === 400 || res.status === 401 || res.status === 403 ? " (the key of this pairing may not match Firefox's subscription: press Configure in Firefox, then here)" : "") +
+        (res.status === 404 || res.status === 410 ? " (the subscription is gone: press Configure in Firefox, then here)" : ""));
+    }
   };
   // The encrypted push for the "Copy command" buttons: { endpoint, authorization (VAPID header), body (Uint8Array) }.
   // The push server encrypts and signs it, since it holds the VAPID key. (This is the only part of "Copy command"
