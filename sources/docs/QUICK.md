@@ -17,8 +17,7 @@ quick deploy sources/site <your-prefix>-notiftest
 ```
 The local version leaves a `sources/site/push/config.json` (ignored by git) that the hosted page does not use. It is harmless (a public key), but `QUICK_EXCLUDE="push[\\/]"` skips it (the regex must accept `\`, the Windows separator: plain `push/` did not match there). Use a prefix of your own in the site name: the namespace is open to all staff.
 
-## Not available here
-The "Notification helper" panel of the local version (`notiftest start`) reads processes on your machine, so the hosted page cannot show it.
+When you change `webpush.js`, raise the `?v=` in its `import` in `index.html`. Browsers cache the module, and an old copy next to a new `index.html` fails with "does not provide an export named ...".
 
 ## Tests
 ```
