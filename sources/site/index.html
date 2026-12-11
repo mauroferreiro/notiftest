@@ -125,15 +125,30 @@
 <h2 style="font-size:1rem">Log <button class="secondary" id="clearLog" style="margin-left:.5rem">Clear</button></h2>
 <div id="log" aria-live="polite"></div>
 
-<script type="module">
-  import { decodePairing, encodePairing, generateVapidKeys, importSigningKey, isPairingCode, publicKeyFromJwk, sendPush } from "./webpush.js";
-  const $ = id => document.getElementById(id);
-  const isFirefox = navigator.userAgent.includes("Firefox");
+<script>
+  // A plain script on purpose, so it runs even when the module below cannot load (a blocked or missing
+  // webpush.js would otherwise leave every browser showing the Firefox view).
   // Outside Firefox (the sender browser, Edge) only the two push buttons make sense: they need no local permission.
-  if (!isFirefox) {
+  if (!navigator.userAgent.includes("Firefox")) {
     document.querySelectorAll(".ff-only").forEach(el => { el.hidden = true; });
     document.querySelectorAll(".other-only").forEach(el => { el.hidden = false; });
   }
+  // The module sets window.notiftestReady when it starts. If it never does, or something fails before, say why.
+  const scriptFailed = what => {
+    const banner = document.getElementById("permBanner");
+    banner.hidden = false;
+    banner.textContent = `The page script did not start (${what}). Open the browser console (F12) for details.`;
+  };
+  window.addEventListener("error", e => {
+    if (!window.notiftestReady) scriptFailed(e.message || `could not load ${e.target?.src || e.target?.tagName || "a script"}`);
+  }, true);
+  window.addEventListener("load", () => setTimeout(() => { if (!window.notiftestReady) scriptFailed("it did not run"); }, 1500));
+</script>
+<script type="module">
+  import { decodePairing, encodePairing, generateVapidKeys, importSigningKey, isPairingCode, publicKeyFromJwk, sendPush } from "./webpush.js";
+  window.notiftestReady = true;
+  const $ = id => document.getElementById(id);
+  const isFirefox = navigator.userAgent.includes("Firefox");
   const logEl = $("log");
   const log = msg => {
     const t = new Date().toLocaleTimeString();
