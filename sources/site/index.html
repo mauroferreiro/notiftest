@@ -52,6 +52,11 @@
   }
   textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: .8rem;
              border: 1px solid #8884; border-radius: 8px; padding: .5rem; margin-bottom: .3rem; background: Field; color: FieldText; }
+  .toast { position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%); z-index: 20; max-width: min(34rem, 92vw);
+           padding: .7rem 1.1rem; border-radius: 10px; color: #fff; font-weight: 600; box-shadow: 0 4px 16px #0005; cursor: pointer; }
+  .toast[hidden] { display: none; }
+  .toast.ok { background: #0a7a3d; }
+  .toast.error { background: #c50042; }
   #log { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; border-radius: 8px;
          background: #8882; padding: .75rem 1rem; height: 12rem; overflow-y: auto; white-space: pre-wrap; }
 </style>
@@ -59,40 +64,21 @@
 <body>
 <div id="permBanner" hidden></div>
 <div id="pushStatus" class="pushstatus unknown">Push: checking...</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <h1>Notification click test</h1>
 <p class="intro ff-only">Press Configure once (allows notifications and registers the service workers), then click a button and prepare the window state before the toast shows (delay field). Click the toast and note where the page opens.</p>
 <div class="intro other-only" hidden>
   <p style="margin-bottom:.3rem">This browser only sends the pushes, Firefox shows the toast. Steps:</p>
   <ol style="margin-top:0">
-    <li>Open this page in Firefox and press Configure, so the service workers get installed. Firefox copies the pairing code to the clipboard by itself.</li>
-    <li>Press Configure here (allow the clipboard access the first time): this browser reads the code and pairs.</li>
+    <li>Open this page in Firefox and press Configure first, so the service workers get installed. Firefox copies the pairing code to the clipboard by itself and says so.</li>
+    <li>Then press Configure here (allow the clipboard access the first time): this browser reads the code and pairs, and says so.</li>
     <li>Check the workers in <code>about:serviceworkers</code>, then close Firefox.</li>
     <li>Send the notifications from this browser.</li>
   </ol>
 </div>
 
 <div>
-  <button id="perm" class="ff-only">Configure</button>  <label style="margin-left:1rem">Delay <input id="delay" type="number" min="0" value="0" style="width:4rem"> s</label>
-  <a class="linkbtn ff-only" href="notificationsstorage/" style="float:right" title="Persistent notifications stored by Firefox for this origin (notificationstore.json)">Notification storage →</a>
-</div>
-
-<section class="group ff-only" id="pairOut" hidden>
-  <h2>Pairing code</h2>
-  <p id="pairHint">Firefox copies it to the clipboard after Configure; press Configure in the sender browser to pair. It holds the push key, so do not share it. If the automatic copy fails, use Copy.</p>
-  <button class="secondary" id="pairCopy">Copy</button>
-  <details style="margin-top:.5rem"><summary>Show the code</summary><textarea id="pairCode" readonly rows="3"></textarea></details>
-</section>
-
-<section class="group other-only" hidden>
-  <h2>Pair with Firefox</h2>
-  <p id="pairState">Not paired.</p>
-  <button id="pairPaste">Configure</button>
-  <button class="secondary" id="pairForget">Forget</button>
-  <details style="margin-top:.5rem"><summary>Paste the code by hand</summary>
-    <textarea id="pairIn" rows="3" placeholder="Paste the pairing code from Firefox"></textarea>
-    <button class="secondary" id="pairImport">Import</button>
-  </details>
-</section>
+  <button id="perm">Configure</button>  <label style="margin-left:1rem">Delay <input id="delay" type="number" min="0" value="0" style="width:4rem"> s</label></div>
 
 <section class="group ff-only">
   <h2>Non-persistent</h2>
@@ -140,7 +126,7 @@
 <div id="log" aria-live="polite"></div>
 
 <script type="module">
-  import { decodePairing, encodePairing, generateVapidKeys, importSigningKey, publicKeyFromJwk, sendPush } from "./webpush.js";
+  import { decodePairing, encodePairing, generateVapidKeys, importSigningKey, isPairingCode, publicKeyFromJwk, sendPush } from "./webpush.js";
   const $ = id => document.getElementById(id);
   const isFirefox = navigator.userAgent.includes("Firefox");
   // Outside Firefox (the sender browser, Edge) only the two push buttons make sense: they need no local permission.
@@ -278,54 +264,53 @@
     const el = $("pushStatus");
     el.className = "pushstatus " + (p ? "up" : "down");
     el.textContent = `Push: ${p ? (isFirefox ? "configured" : "paired") : (isFirefox ? "not configured" : "not paired")}`;
-    $("pairState").textContent = p
-      ? `Paired: sw.js and ff/sw-empty.js subscriptions on ${new URL(p.subs.root.endpoint).host}.`
-      : "Not paired.";
     updateBanner();
   };
 
-  const showCode = code => { $("pairCode").value = code; $("pairOut").hidden = false; };
-  if (isFirefox) {
-    try { const saved = localStorage.getItem("notiftest.pairing"); if (saved) showCode(saved); } catch {}
-  }
-  // Firefox copies the code right after the Configure click (the browser only allows it shortly after a click);
-  // the Copy button is the fallback when that window has passed.
+  // A small message box at the bottom of the page for the result of Configure (also written to the log).
+  // Click it to close it; errors stay longer than successes.
+  let toastTimer;
+  const toast = (msg, kind = "ok") => {
+    const el = $("toast");
+    el.textContent = msg;
+    el.className = "toast " + kind;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, kind === "ok" ? 5000 : 15000);
+    log((kind === "ok" ? "" : "ERROR ") + msg);
+  };
+  $("toast").onclick = () => { $("toast").hidden = true; };
+
+  // Firefox copies the code at the end of its Configure (the browser only allows it shortly after a click).
   const copyCode = async code => {
     try { await navigator.clipboard.writeText(code); return true; } catch { return false; }
   };
-  $("pairCopy").onclick = async () => {
-    log((await copyCode($("pairCode").value)) ? "pairing code copied. Press Configure in the sender browser."
-      : "copy failed, open \"Show the code\" and copy it by hand");
-  };
+  const NEED_FIREFOX = 'Press "Configure" in Firefox first (it copies the pairing code), then press "Configure" here.';
   const importCode = async code => {
+    if (!isPairingCode(code)) {
+      toast(`${code.trim() ? "The clipboard has no pairing code." : "The clipboard is empty."} ${NEED_FIREFOX}`, "error");
+      return false;
+    }
     try {
-      const subs = await savePairing(code);
-      log(`pairing: done (push service ${new URL(subs.root.endpoint).host})`);
+      await savePairing(code);
+      toast("Pairing code read from the clipboard: paired with Firefox.");
       return true;
     } catch (e) {
-      log("pairing ERROR: " + errText(e));
+      toast(`${e.message}. Press "Configure" in Firefox again, then here.`, "error");
       return false;
     } finally { refreshPairing(); }
   };
   // Sender browser: Configure reads the code Firefox left in the clipboard (the browser asks to allow it once).
-  $("pairPaste").onclick = async () => {
+  const pairFromClipboard = async () => {
     let text;
     try { text = await navigator.clipboard.readText(); } catch (e) {
-      log(`pairing: cannot read the clipboard (${errText(e)}). Allow the clipboard for this site, or paste the code by hand below.`);
+      toast(`This browser does not let the page read the clipboard (${errText(e)}). Allow the clipboard for this site (address bar) and press "Configure" again.`, "error");
       return;
     }
     if (await importCode(text)) {
       // The key must not stay in the clipboard. (Windows clipboard history, Win+V, may still keep a copy.)
       if (await copyCode("")) log("pairing: clipboard cleared");
     }
-  };
-  $("pairImport").onclick = async () => {
-    if (await importCode($("pairIn").value)) $("pairIn").value = "";
-  };
-  $("pairForget").onclick = async () => {
-    await idbDo("readwrite", s => s.delete("pairing")).catch(() => {});
-    log("pairing: forgotten");
-    refreshPairing();
   };
 
   // Each service worker registration has its own subscription: target "root" (sw.js) and "ff" (ff/sw-empty.js).
@@ -370,14 +355,11 @@
     const publicKey = publicKeyFromJwk(jwk);
     const rootSub = await subscribeTarget(root, "root", publicKey);
     const ffSub = await subscribeTarget(ff, "ff", publicKey);
-    if (!rootSub || !ffSub) { log("push: setup incomplete, no pairing code"); return; }
+    if (!rootSub || !ffSub) { toast("Push setup failed, no pairing code (see the log). Press Configure to try again.", "error"); return; }
     const code = encodePairing({ privateJwk: jwk, subs: { root: rootSub, ff: ffSub } });
     await savePairing(code); // this Firefox can send pushes too
-    try { localStorage.setItem("notiftest.pairing", code); } catch {}
-    showCode(code);
-    log((await copyCode(code))
-      ? "push: ready, pairing code copied to the clipboard. Press Configure in the browser that sends the pushes."
-      : "push: ready, but the code could not be copied by itself: press Copy, then Configure in the sender browser.");
+    if (await copyCode(code)) toast("Pairing code copied to the clipboard. Now press Configure in the browser that sends the pushes.");
+    else toast("Push is set up, but the pairing code could not be copied to the clipboard. Press Configure again.", "error");
     refreshPairing();
   };
 
@@ -415,7 +397,8 @@
       : "This browser is not paired with Firefox, so no push can be sent. Press \"Configure\" in Firefox (it copies the pairing code), then press \"Configure\" here.";
   };
   refreshPairing();
-  $("perm").addEventListener("click", requestPerm);
+  // One Configure button everywhere: Firefox sets up and copies the code, the other browsers read it and pair.
+  $("perm").addEventListener("click", isFirefox ? requestPerm : pairFromClipboard);
   if (isFirefox && "Notification" in window && Notification.permission === "default") {
     // Any click counts as the gesture; the "Configure" button handles its own click.
     document.addEventListener("click", e => {
