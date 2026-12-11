@@ -25,6 +25,11 @@
   button:focus-visible { outline: 2px solid #0060df; outline-offset: 2px; }
   button.secondary { background: #0060df1a; color: #0060df; border-color: #0060df33; box-shadow: none; }
   button.secondary:hover { background: #0060df2e; border-color: #0060df66; box-shadow: none; }
+  /* A push button joined to its "Copy command" button. */
+  .pair { display: inline-flex; margin: .2rem .3rem .2rem 0; }
+  .pair button { margin: 0; }
+  .pair button:first-child { border-radius: 999px 0 0 999px; }
+  .pair button:last-child { border-radius: 0 999px 999px 0; border-left-width: 0; padding-left: .8rem; }
   @media (prefers-color-scheme: dark) {
     button.secondary { color: #80b3ff; background: #80b3ff1f; border-color: #80b3ff40; }
     button.secondary:hover { background: #80b3ff38; border-color: #80b3ff80; }
@@ -109,8 +114,14 @@
   </fieldset>
   <fieldset>
     <legend>No navigate · click event goes to the service worker</legend>
-    <button class="secondary" id="sw-handler">With handler (<code>openWindow(data)</code>)</button>
-    <button class="secondary" id="sw-nohandler">Without handler (scope <code>/ff/</code>)</button>
+    <span class="pair">
+      <button class="secondary" id="sw-handler">With handler (<code>openWindow(data)</code>)</button>
+      <button class="secondary" id="sw-handler-cmd" title="Copy a terminal command that sends this push (no second browser)">Copy command</button>
+    </span>
+    <span class="pair">
+      <button class="secondary" id="sw-nohandler">Without handler (scope <code>/ff/</code>)</button>
+      <button class="secondary" id="sw-nohandler-cmd" title="Copy a terminal command that sends this push (no second browser)">Copy command</button>
+    </span>
   </fieldset>
 </section>
 
@@ -413,6 +424,27 @@
     if (!res.ok) throw new Error(data.error);
     if (data.status < 200 || data.status >= 300) throw new Error(`push service answered ${data.status}`);
   };
+  // Copies a command for the terminal sender (push.mjs), run from the repo root, to send the same push without a
+  // second browser. It uses the subscription the push server stored for this origin.
+  // The page server knows where node (PATH or ~/.mozbuild/node) and push.mjs are, so the command has absolute paths
+  // and runs from any folder. PowerShell syntax on Windows.
+  const nodeCommand = async () => {
+    const info = await (await fetch("/__notiftest")).json();
+    if (!info.pushScript) throw new Error("the page server is an older version, run: notiftest restart");
+    return `${navigator.platform.startsWith("Win") ? "& " : ""}"${info.node ?? "node"}" "${info.pushScript}" send`;
+  };
+  const copyCommand = (target, title, body, url) => async () => {
+    const seconds = Math.max(0, Number(delayEl.value) || 0);
+    try {
+      const cmd = [await nodeCommand(), `--origin ${location.origin}`, `--target ${target}`,
+        `--title "${title}"`, `--body "${body}"`, url ? `--url "${url}"` : "",
+        seconds > 0 ? `--delay ${seconds}` : ""].filter(Boolean).join(" ");
+      await navigator.clipboard.writeText(cmd);
+      toast("Command copied, ready to use in your terminal.");
+    } catch (e) { toast(`Copy command failed (${errText(e)}).`, "error"); }
+  };
+  $("sw-handler-cmd").onclick = copyCommand("root", "Service worker with handler", "no navigate, data: sw-handler-openWindow", base + "sw-handler-openWindow");
+  $("sw-nohandler-cmd").onclick = copyCommand("ff", "Service worker without handler", "no navigate", "");
   $("sw-handler").onclick = () => schedule("sw-handler", null,
     pushSend("root", "Service worker with handler", "no navigate, data: sw-handler-openWindow", base + "sw-handler-openWindow"),
     base + "sw-handler-openWindow", "push delivered to the subscribed Firefox, notificationclick in sw.js, then it opens its data URL", false);
