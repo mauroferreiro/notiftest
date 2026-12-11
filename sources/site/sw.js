@@ -14,6 +14,11 @@ self.addEventListener("push", event => {
   event.waitUntil(self.registration.showNotification(msg.title ?? "Push", options));
 });
 
+// The user dismissed the toast without clicking it: it is gone from the store too.
+self.addEventListener("notificationclose", event => {
+  channel.postMessage(`notificationclose received (title: "${event.notification.title}")`);
+});
+
 self.addEventListener("notificationclick", event => {
   channel.postMessage(`notificationclick received (action: "${event.action}", data: ${event.notification.data ?? "(none)"})`);
   event.notification.close();

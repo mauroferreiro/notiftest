@@ -4,6 +4,11 @@ self.addEventListener("install", () => self.skipWaiting());
 
 const channel = new BroadcastChannel("notiftest");
 
+// Only tells the page that a toast was dismissed, so its notification view can refresh. Still no click handler.
+self.addEventListener("notificationclose", event => {
+  channel.postMessage(`ff/sw-empty.js: notificationclose received (title: "${event.notification.title}")`);
+});
+
 self.addEventListener("push", event => {
   let msg = {};
   try { msg = event.data ? event.data.json() : {}; } catch { msg = { body: event.data.text() }; }

@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="data:," />
+<title>Notification storage</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { max-width: 1100px; margin: 0 auto; padding: 0 1.2rem 3rem; }
+  nav { display: flex; gap: .4rem; align-items: center; padding: .8rem 0; margin-bottom: 1rem; border-bottom: 1px solid #8884; }
+  nav a { padding: .35rem .9rem; border-radius: 999px; text-decoration: none; font-size: .9rem; font-weight: 500;
+          color: #0060df; border: 1px solid #0060df33; background: #0060df1a; }
+  nav a:hover { background: #0060df2e; border-color: #0060df66; }
+  nav a[aria-current="page"] { background: #0060df; color: #fff; border-color: transparent; }
+  @media (prefers-color-scheme: dark) {
+    nav a { color: #80b3ff; background: #80b3ff1f; border-color: #80b3ff40; }
+    nav a:hover { background: #80b3ff38; border-color: #80b3ff80; }
+    nav a[aria-current="page"] { background: #0060df; color: #fff; }
+  }
+  h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+  .intro { opacity: .75; margin: 0 0 1rem; max-width: 62rem; }
+  .bar { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-bottom: .8rem; }
+  .status { font-size: .85rem; opacity: .7; }
+  button { font: inherit; font-weight: 500; padding: .5rem 1rem; border-radius: 999px; border: 1px solid transparent;
+           background: #0060df; color: #fff; cursor: pointer; box-shadow: 0 1px 2px #0003;
+           transition: background .15s, transform .05s; }
+  button.secondary { background: #0060df1a; color: #0060df; border-color: #0060df33; box-shadow: none; }
+  button.secondary:hover { background: #0060df2e; }
+  @media (prefers-color-scheme: dark) { button.secondary { color: #80b3ff; background: #80b3ff1f; border-color: #80b3ff40; } }
+  dialog { width: min(34rem, 92vw); border: 1px solid #8885; border-radius: 14px; padding: 1.2rem 1.4rem;
+           box-shadow: 0 10px 40px #0006; background: Canvas; color: CanvasText; }
+  dialog::backdrop { background: #0006; }
+  dialog h2 { font-size: 1.15rem; margin: 0 0 .6rem; }
+  dialog h2.error { color: #c50042; }
+  dialog ol { margin: 0 0 .8rem; padding-left: 1.3rem; line-height: 1.6; }
+  dialog .actions { text-align: right; margin-top: 1rem; }
+  #snippetBox { margin-top: .5rem; }
+  #snippetText { margin: .4rem 0 0; padding: .6rem .8rem; border-radius: 8px; background: #8882; overflow: auto;
+                 font-family: ui-monospace, Consolas, monospace; font-size: .78rem; white-space: pre; }
+  button:hover { background: #0250bb; }
+  button:active { transform: translateY(1px); }
+  button:focus-visible { outline: 2px solid #0060df; outline-offset: 2px; }
+  .scope { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; margin: 1.4rem 0 .4rem;
+           font-weight: 600; word-break: break-all; }
+  .scope .count { font-size: .8rem; font-weight: 500; padding: .1rem .6rem; border-radius: 999px; background: #8882; white-space: nowrap; }
+  .empty { opacity: .7; font-size: .9rem; margin: .3rem 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: .8rem; }
+  .card { border: 1px solid #8884; border-radius: 12px; padding: .8rem 1rem; }
+  .card .title { font-weight: 600; }
+  .card .body { opacity: .85; margin: .1rem 0 .6rem; }
+  .card dl { display: grid; grid-template-columns: max-content 1fr; gap: .15rem .9rem; margin: 0; font-size: .82rem; }
+  .card dt { opacity: .65; }
+  .card dd { margin: 0; word-break: break-all; font-family: ui-monospace, Consolas, monospace; }
+  details.raw { margin-top: .6rem; border-top: 1px solid #8883; padding-top: .4rem; }
+  details.raw summary { cursor: pointer; font-size: .82rem; font-weight: 600; opacity: .8; }
+  details.raw summary:hover { opacity: 1; }
+  details.raw pre { margin: .5rem 0 0; padding: .6rem .8rem; border-radius: 8px; background: #8882; overflow: auto; max-height: 18rem;
+                    font-family: ui-monospace, Consolas, monospace; font-size: .78rem; white-space: pre-wrap; word-break: break-all; }
+  .note { margin-top: 2rem; font-size: .85rem; opacity: .7; }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/">← Test page</a>
+  <a href="/notificationsstorage/" aria-current="page">Notification storage</a>
+</nav>
+
+<h1>Notification storage</h1>
+<p class="intro">Persistent notifications stored for this origin, read with <code>getNotifications()</code> from every service worker registration. Firefox keeps them in <code>notificationstore.json</code> in the profile folder. The page checks again every second while it is visible.</p>
+
+<div class="bar">
+  <span class="status" id="status"></span>
+</div>
+<div class="bar">
+  <button class="secondary" data-snippet="tab" title="Copies a snippet that opens notificationstore.json in a Firefox tab (JSON viewer)">Open notificationstore.json in a tab</button>
+</div>
+<dialog id="msgBox" aria-labelledby="msgTitle">
+  <h2 id="msgTitle"></h2>
+  <ol id="msgSteps"></ol>
+  <p class="status" id="msgNote"></p>
+  <details id="snippetBox">
+    <summary class="status">Show the snippet</summary>
+    <pre id="snippetText"></pre>
+  </details>
+  <div class="actions"><button id="msgClose" autofocus>Got it</button></div>
+</dialog>
+
+<div id="out"></div>
+
+<p class="note">The web API only exposes part of each stored entry: the notification id and origin kept in <code>notificationstore.json</code> are not listed (the scope is the heading of each group).</p>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const out = $("out"), statusEl = $("status");
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const errText = e => e ? `${e.name ? e.name + ": " : ""}${e.message ?? e}` : "unknown error";
+  // Objects (data, actions) are shown as compact JSON.
+  const fmt = v => typeof v === "object" ? JSON.stringify(v) : String(v);
+
+  // There is no change event for the store. The new view is built off-screen and only swapped in when it differs,
+  // so scroll position and text selection survive the periodic checks.
+  let busy = false, last = "";
+  const openRaw = new Set(); // cards whose "Raw data" is expanded
+  const refresh = async () => {
+    if (busy) return;
+    busy = true;
+    const next = el("div");
+    try {
+      if (!("serviceWorker" in navigator)) throw new Error("ServiceWorker API missing (serve over HTTPS or localhost)");
+      const regs = await navigator.serviceWorker.getRegistrations();
+      if (!regs.length) {
+        const p = el("p", "empty", 'No service worker registered. Press "Configure" in the ');
+        const a = el("a", "", "test page");
+        a.href = "/";
+        p.append(a, " first.");
+        next.append(p);
+      }
+      for (const reg of regs) {
+        const list = await reg.getNotifications();
+        const head = el("div", "scope");
+        head.append(el("span", "", reg.scope), el("span", "count", `${list.length} notification${list.length === 1 ? "" : "s"}`));
+        next.append(head);
+        if (!list.length) next.append(el("p", "empty", "No notifications."));
+        const grid = el("div", "grid");
+        for (const n of list) {
+          const card = el("div", "card");
+          card.append(el("div", "title", n.title), el("div", "body", n.body));
+          const dl = el("dl");
+          const fields = {
+            tag: n.tag, data: n.data, timestamp: n.timestamp ? `${new Date(n.timestamp).toLocaleString()} (${n.timestamp})` : "",
+            icon: n.icon, badge: n.badge, lang: n.lang, dir: n.dir, silent: n.silent,
+            requireInteraction: n.requireInteraction, actions: n.actions?.length ? n.actions : "",
+          };
+          for (const [k, v] of Object.entries(fields)) {
+            if (v === "" || v === null || v === undefined) continue; // empty values are skipped
+            dl.append(el("dt", "", k), el("dd", "", fmt(v)));
+          }
+          card.append(dl);
+
+          // Every attribute the API gives for this notification, as JSON. Whether it is open survives the refreshes.
+          const raw = {};
+          for (const k in n) {
+            if (typeof n[k] !== "function" && !k.startsWith("on")) raw[k] = n[k];
+          }
+          const key = `${reg.scope}|${n.tag || `${n.title}|${n.timestamp}`}`;
+          const details = el("details", "raw");
+          details.open = openRaw.has(key);
+          details.addEventListener("toggle", () => {
+            if (details.open) openRaw.add(key); else openRaw.delete(key);
+          });
+          details.append(el("summary", "", "Raw data (web API)"), el("pre", "", JSON.stringify(raw, null, 2)));
+          card.append(details);
+          grid.append(card);
+        }
+        next.append(grid);
+      }
+    } catch (e) {
+      next.replaceChildren(el("p", "empty", `ERROR ${errText(e)}`));
+    }
+    busy = false;
+    const sig = next.innerHTML;
+    if (sig !== last) {
+      last = sig;
+      out.replaceChildren(...next.childNodes);
+    }
+    statusEl.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+  };
+
+  // The service workers post to this channel on push, click and close, so the view reacts at once instead of
+  // waiting for the next check. The store is updated a moment after the message, hence the second read.
+  new BroadcastChannel("notiftest").onmessage = () => {
+    refresh();
+    setTimeout(refresh, 500);
+  };
+
+  // The stored entries (id, origin, timestamp, dataSerialized...) are not exposed to web pages, so the real JSON is
+  // read from the Browser Console, which runs with Firefox privileges. It prints what Firefox has in memory and
+  // what is on disk in the profile in use, so no folder has to be found.
+  const STORE = 'PathUtils.join(PathUtils.profileDir, "notificationstore.json")';
+  const snippets = {
+    // A file: URL opened by Firefox itself shows up in the JSON viewer. The system principal is what lets the
+    // Browser Console open a file: URL.
+    tab: {
+      code: [
+        'var win = Services.wm.getMostRecentWindow("navigator:browser");',
+        `var path = ${STORE};`,
+        "win.gBrowser.selectedTab = win.gBrowser.addTab(PathUtils.toFileURI(path), {",
+        "  triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),",
+        "});",
+      ].join("\n"),
+      done: "If the file does not exist yet, the tab shows a file-not-found error.",
+    },
+  };
+  const msgBox = $("msgBox");
+  $("msgClose").addEventListener("click", () => msgBox.close());
+  const showMsg = ({ title, error, steps, note, code, openSnippet }) => {
+    $("msgTitle").textContent = title;
+    $("msgTitle").className = error ? "error" : "";
+    $("msgSteps").replaceChildren(...steps.map(s => el("li", "", s)));
+    $("msgNote").textContent = note;
+    $("snippetText").textContent = code;
+    $("snippetBox").open = openSnippet;
+    if (!msgBox.open) msgBox.showModal();
+  };
+  for (const btn of document.querySelectorAll("[data-snippet]")) {
+    btn.addEventListener("click", async () => {
+      const { code, done } = snippets[btn.dataset.snippet];
+      try {
+        await navigator.clipboard.writeText(code);
+        showMsg({
+          title: "Snippet copied to the clipboard",
+          steps: [
+            "Press Ctrl+Shift+J to open the Browser Console.",
+            "Press Ctrl+V to paste the snippet, then Enter.",
+            "notificationstore.json opens in a new tab.",
+          ],
+          note: done, code, openSnippet: false,
+        });
+      } catch (e) {
+        showMsg({
+          title: "Could not copy the snippet", error: true,
+          steps: [
+            "Copy the snippet below by hand.",
+            "Press Ctrl+Shift+J to open the Browser Console.",
+            "Paste it there and press Enter.",
+          ],
+          note: errText(e), code, openSnippet: true,
+        });
+      }
+    });
+  }
+
+  // A hidden tab does not poll; coming back to it refreshes at once.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+  setInterval(() => { if (!document.hidden) refresh(); }, 1000);
+  refresh();
+</script>
+</body>
+</html>

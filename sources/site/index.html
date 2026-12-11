@@ -44,6 +44,15 @@
     .pushstatus.up { color: #4ade80; }
     .pushstatus.down { color: #ff6b8f; }
   }
+  .toast { position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%); z-index: 20; max-width: min(34rem, 92vw);
+           padding: .7rem 1.1rem; border-radius: 10px; color: #fff; font-weight: 600; box-shadow: 0 4px 16px #0005; cursor: pointer; }
+  .toast[hidden] { display: none; }
+  .toast.ok { background: #0a7a3d; }
+  .toast.error { background: #c50042; }
+  a.linkbtn { display: inline-block; padding: .5rem 1rem; border-radius: 999px; text-decoration: none; font-weight: 500;
+              background: #0060df1a; color: #0060df; border: 1px solid #0060df33; transition: background .15s; }
+  a.linkbtn:hover { background: #0060df2e; border-color: #0060df66; }
+  @media (prefers-color-scheme: dark) { a.linkbtn { color: #80b3ff; background: #80b3ff1f; border-color: #80b3ff40; } }
   #log { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; border-radius: 8px;
          background: #8882; padding: .75rem 1rem; height: 12rem; overflow-y: auto; white-space: pre-wrap; }
 </style>
@@ -51,6 +60,7 @@
 <body>
 <div id="permBanner" hidden></div>
 <div id="pushStatus" class="pushstatus unknown">Push server: checking...</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <h1>Notification click test</h1>
 <p class="intro ff-only">Press Configure once (allows notifications and registers the service workers), then click a button and prepare the window state before the toast shows (delay field). Click the toast and note where the page opens.</p>
 <div class="intro other-only" hidden>
@@ -63,7 +73,9 @@
 </div>
 
 <div>
-  <button id="perm" class="ff-only">Configure</button>  <label style="margin-left:1rem">Delay <input id="delay" type="number" min="0" value="0" style="width:4rem"> s</label></div>
+  <button id="perm" class="ff-only">Configure</button>  <label style="margin-left:1rem">Delay <input id="delay" type="number" min="0" value="0" style="width:4rem"> s</label>
+  <a class="linkbtn ff-only" href="notificationsstorage/" style="float:right" title="Persistent notifications stored by Firefox for this origin (notificationstore.json)">Notification storage →</a>
+</div>
 
 <section class="group ff-only">
   <h2>Non-persistent</h2>
@@ -119,6 +131,19 @@
     logEl.scrollTop = logEl.scrollHeight;
   };
   $("clearLog").addEventListener("click", () => { logEl.textContent = ""; });
+  // A small message box at the bottom of the page for the result of Configure (also written to the log).
+  // Click it to close it; errors stay longer than successes.
+  let toastTimer;
+  const toast = (msg, kind = "ok") => {
+    const el = $("toast");
+    el.textContent = msg;
+    el.className = "toast " + kind;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, kind === "ok" ? 5000 : 15000);
+    log((kind === "ok" ? "" : "ERROR ") + msg);
+  };
+  $("toast").onclick = () => { $("toast").hidden = true; };
   const errText = e => e ? `${e.name ? e.name + ": " : ""}${e.message ?? e}` : "unknown error";
   // The delay is remembered for the next time the page is opened (per origin, so per port).
   const delayEl = $("delay");
@@ -284,20 +309,24 @@
       });
       if (!res.ok) throw new Error("push server answered " + res.status);
       log(`push: ${target === "ff" ? "ff/sw-empty.js" : "sw.js"} ready`);
+      return true;
     } catch (e) {
       log(`push: ${target} setup failed, ${errText(e)}`);
+      return false;
     }
   };
+  // Resolves to true when both targets are subscribed and known to the push server.
   const pushSubscribe = async () => {
-    if (!navigator.userAgent.includes("Firefox") || !("PushManager" in window)) return;
-    if (Notification.permission !== "granted") return;
+    if (!navigator.userAgent.includes("Firefox") || !("PushManager" in window)) return false;
+    if (Notification.permission !== "granted") return false;
     await pushReady;
     const started = await fetch("/__start-push", { method: "POST" }).then(r => r.json())
       .catch(e => ({ running: false, error: errText(e) }));
     checkPush();
-    if (!started.running) { log(`push: the push server is not running, ${started.error}`); return; }
-    await subscribeTarget(root, "root");
-    await subscribeTarget(ff, "ff");
+    if (!started.running) { log(`push: the push server is not running, ${started.error}`); return false; }
+    const rootOk = await subscribeTarget(root, "root");
+    const ffOk = await subscribeTarget(ff, "ff");
+    return rootOk && ffOk;
   };
 
   // Firefox only shows the permission prompt after a user gesture, so it cannot be asked on load. Instead: a
@@ -311,7 +340,8 @@
       registerAll();
       const regs = await Promise.all([root, ff]);
       log(regs.every(Boolean) ? "service workers: registered" : "service workers: registration failed");
-      await pushSubscribe();
+      if (await pushSubscribe()) toast("Configured: service workers registered and push ready.");
+      else if (Notification.permission === "granted") toast("Push setup failed (see the log). Press Configure to try again.", "error");
     } catch (e) {
       log("permission ERROR: " + errText(e));
     }
