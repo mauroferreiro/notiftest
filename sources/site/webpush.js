@@ -110,10 +110,12 @@ const PAIRING_PREFIX = "notiftest1.";
 export const encodePairing = ({ privateJwk, subs }) =>
   PAIRING_PREFIX + b64u.enc(utf8.encode(JSON.stringify({ k: privateJwk, subs })));
 
+export const isPairingCode = code => String(code ?? "").trim().startsWith(PAIRING_PREFIX);
+
 // Throws a readable error when the code is not one of ours, damaged, or incomplete.
 export function decodePairing(code) {
   const text = String(code ?? "").trim();
-  if (!text.startsWith(PAIRING_PREFIX)) throw new Error("this is not a notiftest pairing code");
+  if (!isPairingCode(text)) throw new Error("this is not a notiftest pairing code");
   let data;
   try { data = JSON.parse(new TextDecoder().decode(b64u.dec(text.slice(PAIRING_PREFIX.length)))); }
   catch { throw new Error("the pairing code is damaged, copy it again"); }

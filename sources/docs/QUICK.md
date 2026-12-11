@@ -5,8 +5,8 @@ The test page hosted on Quick (`https://<site>.quick.mozilla.cloud/`), readable 
 It needs no server: `sources/site/` is plain static files. Pushes are sent by the browser itself.
 
 ## How push works here
-- Press **Configure** in Firefox (receiver): it makes the VAPID key pair, subscribes `sw.js` and `ff/sw-empty.js`, and copies a **pairing code** to the clipboard by itself. If the browser refuses the automatic copy, use the Copy button.
-- Press **Configure** in the sending browser (Edge...): it reads the code from the clipboard (the browser asks once to allow clipboard access), pairs, and clears the clipboard. It keeps the key in IndexedDB as a non-extractable key, and posts the encrypted push straight to the push service (`webpush.js`: VAPID + aes128gcm on WebCrypto). "Paste the code by hand" is the fallback if clipboard access is denied.
+- The same **Configure** button does everything, in every browser. Press it in Firefox first (receiver): it makes the VAPID key pair, subscribes `sw.js` and `ff/sw-empty.js`, and copies a **pairing code** to the clipboard by itself. A message at the bottom of the page says it was copied (or that the copy failed: press Configure again).
+- Then press **Configure** in the sending browser (Edge...): it reads the code from the clipboard (the browser asks once to allow clipboard access), pairs, clears the clipboard, and says so. If the clipboard is empty or has no code, the message says to press Configure in Firefox first. It keeps the key in IndexedDB as a non-extractable key, and posts the encrypted push straight to the push service (`webpush.js`: VAPID + aes128gcm on WebCrypto). If the browser denies clipboard access, the message says to allow it for the site and press Configure again.
 - Nothing is stored in Quick: no `quick.data`, no key, no subscription. The code only travels through your clipboard. Windows clipboard history (Win+V) may keep a copy of it: clear it if it is on.
 - Repeat both Configure presses (Firefox first) when you change the sender browser, clear the site data, or get a 400/403/404/410 from the push service.
 
