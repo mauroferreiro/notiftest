@@ -406,12 +406,11 @@
   $("p-nav").onclick = () => schedule("persistent-navigate", base + "persistent-navigate",
     swNotify(root, "Persistent + navigate", { body: "navigate: persistent-navigate, data: persistent-openWindow", data: base + "persistent-openWindow", navigate: base + "persistent-navigate" }),
     base + "persistent-openWindow", "navigate URL (persistent-navigate) opens, the SW gets NO click");
-  // Sends a Web Push through the local push server (started on demand). The subscribed Firefox shows it from
-  // the service worker of the target: "root" (sw.js) or "ff" (ff/sw-empty.js, no click handler).
-  const pushSend = (target, title, body, url) => async () => {
+  // Calls the local push server (started on demand) and returns its JSON answer.
+  const pushRequest = async (path, payload) => {
     await pushReady;
-    const post = () => fetch(SERVER + "/send", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target, title, body, url }),
+    const post = () => fetch(SERVER + path, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
     });
     let res;
     try { res = await post(); } catch {
@@ -422,23 +421,27 @@
     }
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
+    return data;
+  };
+  // Sends a Web Push through the local push server. The subscribed Firefox shows it from the service worker of the
+  // target: "root" (sw.js) or "ff" (ff/sw-empty.js, no click handler).
+  const pushSend = (target, title, body, url) => async () => {
+    const data = await pushRequest("/send", { target, title, body, url });
     if (data.status < 200 || data.status >= 300) throw new Error(`push service answered ${data.status}`);
   };
-  // Copies a command for the terminal sender (push.mjs), run from the repo root, to send the same push without a
-  // second browser. It uses the subscription the push server stored for this origin.
-  // The page server knows where node (PATH or ~/.mozbuild/node) and push.mjs are, so the command has absolute paths
-  // and runs from any folder. PowerShell syntax on Windows.
-  const nodeCommand = async () => {
-    const info = await (await fetch("/__notiftest")).json();
-    if (!info.pushScript) throw new Error("the page server is an older version, run: notiftest restart");
-    return `${navigator.platform.startsWith("Win") ? "& " : ""}"${info.node ?? "node"}" "${info.pushScript}" send`;
+  // The encrypted push for the "Copy command" buttons: { endpoint, authorization (VAPID header), body (Uint8Array) }.
+  // The push server encrypts and signs it, since it holds the VAPID key. (This is the only part of "Copy command"
+  // that differs between the local page and the one hosted on Quick.)
+  const preparePush = async (target, title, body, url) => {
+    const data = await pushRequest("/command", { target, title, body, url });
+    return { endpoint: data.endpoint, authorization: data.authorization, body: Uint8Array.from(atob(data.body), c => c.charCodeAt(0)) };
   };
+  // Copies a terminal command that sends the same push without a second browser (see pushcommand.js).
   const copyCommand = (target, title, body, url) => async () => {
-    const seconds = Math.max(0, Number(delayEl.value) || 0);
     try {
-      const cmd = [await nodeCommand(), `--origin ${location.origin}`, `--target ${target}`,
-        `--title "${title}"`, `--body "${body}"`, url ? `--url "${url}"` : "",
-        seconds > 0 ? `--delay ${seconds}` : ""].filter(Boolean).join(" ");
+      const { buildCommand } = await import("./pushcommand.js?v=1");
+      const seconds = Math.max(0, Number(delayEl.value) || 0);
+      const cmd = buildCommand({ ...await preparePush(target, title, body, url), seconds, platform: navigator.platform });
       await navigator.clipboard.writeText(cmd);
       toast("Command copied, ready to use in your terminal.");
     } catch (e) { toast(`Copy command failed (${errText(e)}).`, "error"); }

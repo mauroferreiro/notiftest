@@ -127,7 +127,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/__notiftest":
             body = json.dumps({"service": "notiftest", "pid": os.getpid(), "root": ROOT,
-                               "pushPort": PUSH_PORT, "node": find_node(), "pushScript": PUSH_SCRIPT}).encode()
+                               "pushPort": PUSH_PORT}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))

@@ -11,7 +11,7 @@ export function generateVapidKeys() {
   return { publicKey, privateJwk: jwk };
 }
 
-function vapidHeader(endpoint, vapid, subject) {
+export function vapidHeader(endpoint, vapid, subject) {
   const key = crypto.createPrivateKey({ key: vapid.privateJwk, format: "jwk" });
   const enc = o => b64u(JSON.stringify(o));
   const unsigned = enc({ typ: "JWT", alg: "ES256" }) + "." +

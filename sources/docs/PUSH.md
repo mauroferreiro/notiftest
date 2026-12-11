@@ -24,7 +24,7 @@ Pushes carry no `navigate`, so the click goes to the service worker. For `sw.js`
 
 The main page log (in Firefox) shows "Push received…" and "Notification click received…" from `sw.js`. In the sending browser, "sent" means the push service accepted the push.
 
-The two "Copy command" buttons next to those push buttons copy the equivalent terminal command (same origin, target, title, URL and Delay), ready to paste in any terminal (it has absolute paths). There is also a terminal sender: `node push.mjs send --title Hi --body test --url http://localhost:8000/opened.html?push` (uses the stored subscription of the origin, `http://localhost:8000` unless you pass `--origin`; options `--title`, `--body`, `--url`, `--navigate`, `--ttl`, `--delay`, `--target root|ff`, `--origin`, `--sub FILE`).
+The two "Copy command" buttons next to those push buttons copy a terminal command that sends the same push (the push server encrypts it; the command only posts it with `curl`), ready to paste in any terminal. There is also a terminal sender: `node push.mjs send --title Hi --body test --url http://localhost:8000/opened.html?push` (uses the stored subscription of the origin, `http://localhost:8000` unless you pass `--origin`; options `--title`, `--body`, `--url`, `--navigate`, `--ttl`, `--delay`, `--target root|ff`, `--origin`, `--sub FILE`).
 
 ## Testing with Firefox closed
 The push service (autopush) keeps the message until its TTL expires, so you can:

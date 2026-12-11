@@ -4,7 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { generateVapidKeys, sendPush } from "./webpush.mjs";
+import { encrypt, generateVapidKeys, sendPush, vapidHeader } from "./webpush.mjs";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const vapidFile = path.join(dir, "vapid.json");
@@ -114,21 +114,27 @@ function init() {
   console.log("Wrote site/push/config.json (public key for the page).");
 }
 
+const loadVapid = () => {
+  if (!fs.existsSync(vapidFile)) throw new Error("No vapid.json. Run: node push.mjs init");
+  return JSON.parse(fs.readFileSync(vapidFile, "utf8"));
+};
+// o: { title, body, url, navigate }.
+const payloadOf = o => JSON.stringify({
+  title: o.title || "Push test",
+  body: o.body || "Sent with push.mjs",
+  data: o.url || undefined,         // the service worker opens this on click (openWindow)
+  navigate: o.navigate || undefined, // notification option: Firefox opens it without involving the service worker
+});
+
 // Shared by the CLI and the server. o: { title, body, url, navigate, ttl, delay }.
 async function deliver(subscription, o) {
-  if (!fs.existsSync(vapidFile)) throw new Error("No vapid.json. Run: node push.mjs init");
-  const vapid = JSON.parse(fs.readFileSync(vapidFile, "utf8"));
+  const vapid = loadVapid();
   const delay = Number(o.delay ?? 0);
   if (delay > 0) {
     console.log(`Sending in ${delay} s...`);
     await new Promise(r => setTimeout(r, delay * 1000));
   }
-  const payload = JSON.stringify({
-    title: o.title || "Push test",
-    body: o.body || "Sent with push.mjs",
-    data: o.url || undefined,         // the service worker opens this on click (openWindow)
-    navigate: o.navigate || undefined, // notification option: Firefox opens it without involving the service worker
-  });
+  const payload = payloadOf(o);
   const res = await sendPush(subscription, payload, vapid, { ttl: Number(o.ttl ?? 3600) });
   console.log(`Push service answered ${res.status}${res.text ? ": " + res.text : ""}`);
   return res;
@@ -148,7 +154,18 @@ async function send() {
   if (res.status < 200 || res.status >= 300) process.exitCode = 1;
 }
 
-// Local server for the push page: POST /subscribe stores the subscription, POST /send pushes to it, GET /status.
+// Does everything of a push except posting it: what the page's "Copy command" button needs to build a terminal command
+// (see site/pushcommand.js). The body is the encrypted aes128gcm body in base64.
+function prepare(subscription, o) {
+  return {
+    endpoint: subscription.endpoint,
+    authorization: vapidHeader(subscription.endpoint, loadVapid(), "mailto:notiftest@example.com"),
+    body: encrypt(payloadOf(o), subscription.keys?.p256dh, subscription.keys?.auth).toString("base64"),
+  };
+}
+
+// Local server for the push page: POST /subscribe stores the subscription, POST /send pushes to it, POST /command
+// returns the encrypted push without sending it, GET /status.
 function serve() {
   const port = Number(opts.port ?? process.env.NOTIFTEST_PUSH_PORT ?? 8001);
   const server = http.createServer(async (req, res) => {
@@ -193,6 +210,11 @@ function serve() {
         if (!sub) return reply(409, { error: noSubMessage(origin) });
         const r = await deliver(sub, body);
         return reply(200, { status: r.status, text: r.text });
+      }
+      if (req.method === "POST" && url.pathname === "/command") {
+        const sub = getSub(origin, body.target);
+        if (!sub) return reply(409, { error: noSubMessage(origin) });
+        return reply(200, prepare(sub, body));
       }
       reply(404, { error: "not found" });
     } catch (e) {
