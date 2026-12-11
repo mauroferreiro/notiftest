@@ -13,10 +13,9 @@ It needs no server: `sources/site/` is plain static files. Pushes are sent by th
 ## Deploy
 Needs `gcloud auth login` and the `quick` binary (see the Quick docs). From the repo root:
 ```
-set QUICK_EXCLUDE=push/            (PowerShell: $env:QUICK_EXCLUDE = "push/")
 quick deploy sources/site <your-prefix>-notiftest
 ```
-`QUICK_EXCLUDE` skips the leftover `push/config.json` of the local version. Use a prefix of your own in the site name: the namespace is open to all staff.
+The local version leaves a `sources/site/push/config.json` (ignored by git) that the hosted page does not use. It is harmless (a public key), but `QUICK_EXCLUDE="push[\\/]"` skips it (the regex must accept `\`, the Windows separator: plain `push/` did not match there). Use a prefix of your own in the site name: the namespace is open to all staff.
 
 ## Not available here
 The "Notification helper" panel of the local version (`notiftest start`) reads processes on your machine, so the hosted page cannot show it.
