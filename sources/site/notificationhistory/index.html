@@ -67,11 +67,6 @@
   .acts { display: flex; flex-wrap: wrap; gap: .4rem; margin: .6rem 0 0; }
   .history > .acts { margin: 0 0 .8rem; }
   button.small { padding: .25rem .75rem; font-size: .82rem; }
-  button:disabled { opacity: .45; cursor: default; pointer-events: none; }
-  .acts label.opt { display: inline-flex; gap: .35rem; align-items: center; margin-right: .3rem; }
-  .card .title input.pick { margin: 0 .45rem 0 0; vertical-align: middle; width: 1rem; height: 1rem; cursor: pointer; }
-  .card.selected { outline: 2px solid #0060df; outline-offset: -1px; }
-  .history.private .card.selected { outline-color: var(--pb); }
   button.danger { background: #c500421a; color: #c50042; border-color: #c5004240; box-shadow: none; }
   button.danger:hover { background: #c500422e; }
   @media (prefers-color-scheme: dark) { button.danger { color: #ff8aa8; background: #ff8aa81f; border-color: #ff8aa840; } }
@@ -142,19 +137,61 @@
   const errText = e => e ? `${e.name ? e.name + ": " : ""}${e.message ?? e}` : "unknown error";
   const fmt = v => typeof v === "object" ? JSON.stringify(v) : String(v);
 
+  // The history lives in the parent process, behind NotificationHistoryService. connect(window) picks the history
+  // by the window: a private window gives the private history, any other the public one. So the snippet looks for
+  // one window of each kind; a missing kind comes back as null ("no window to read it from"), not as an empty list.
+  // With an action ({ method: "markRead" | "remove", private, ids, done }), the snippet first applies it to the
+  // history of that kind of window, then reads both histories again, so Paste result shows the change.
+  const snippet = (origin, action) => [
+    // Top-level await makes the console print the returned message, not a pending Promise; the function keeps the
+    // consts out of the console scope, so the snippet can run again.
+    "await (async () => {",
+    '  const { NotificationHistoryService: service } = ChromeUtils.importESModule(',
+    '    "moz-src:///browser/components/notificationhistory/NotificationHistoryService.sys.mjs");',
+    '  const { PrivateBrowsingUtils } = ChromeUtils.importESModule("resource://gre/modules/PrivateBrowsingUtils.sys.mjs");',
+    '  const windows = [...Services.wm.getEnumerator("navigator:browser")];',
+    `  const origin = ${JSON.stringify(origin)};`,
+    ...(action ? [
+      // remove() also keeps an Undo copy for 10 s, but only in memory: from here a delete is final.
+      `  const action = ${JSON.stringify(action)};`,
+      "  const target = windows.find(w => PrivateBrowsingUtils.isWindowPrivate(w) === action.private);",
+      '  if (!target) return `Nothing done: no ${action.private ? "private" : "normal"} window is open.`;',
+      "  const writer = service.connect(target);",
+      "  try {",
+      "    await writer[action.method](action.ids);",
+      "  } finally {",
+      "    writer.disconnect();",
+      "  }",
+    ] : []),
+    "  const read = async win => {",
+    "    if (!win) return null;",
+    "    const connection = service.connect(win);",
+    "    try {",
+    '      const records = await connection.list({ sort: { field: "timestamp", dir: "desc" } });',
+    "      return origin ? records.filter(r => r.originNoSuffix === origin) : records;",
+    "    } finally {",
+    "      connection.disconnect();",
+    "    }",
+    "  };",
+    "  const result = {",
+    `    ${MARK}: 1,`,
+    "    readAt: Date.now(),",
+    "    enabled: service.enabled,",
+    "    origin,",
+    "    public: await read(windows.find(w => !PrivateBrowsingUtils.isWindowPrivate(w))),",
+    "    private: await read(windows.find(w => PrivateBrowsingUtils.isWindowPrivate(w))),",
+    "  };",
+    '  Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(JSON.stringify(result));',
+    '  const n = list => list ? list.length : "no window";',
+    `  const done = ${JSON.stringify(action ? `${action.done}. ` : "")};`,
+    "  return `${done}Copied. Normal: ${n(result.public)}, private: ${n(result.private)}`;",
+    "})()",
+  ].join("\n");
+
   // "Don't show this again" hides the steps shown after a successful copy (errors always show). It is kept in
   // localStorage, so it survives restarts of Firefox (not in private windows, whose storage is erased). The key is
   // shared by every page of this site that shows such steps, so one tick hides them all.
   const HIDE_KEY = "notiftest.hideSteps";
-  const stepsHidden = () => { try { return localStorage.getItem(HIDE_KEY) === "1"; } catch { return false; } };
-  const setStepsHidden = hide => {
-    try { hide ? localStorage.setItem(HIDE_KEY, "1") : localStorage.removeItem(HIDE_KEY); } catch {}
-  };
-  $("hideSteps").addEventListener("change", e => setStepsHidden(e.target.checked));
-
-  // "Don't show this again" hides the steps shown after a successful copy (errors always show). It is kept in
-  // localStorage, so it survives restarts of Firefox (not in private windows, whose storage is erased).
-  const HIDE_KEY = "notiftest.history.hideSteps";
   const stepsHidden = () => { try { return localStorage.getItem(HIDE_KEY) === "1"; } catch { return false; } };
   const setStepsHidden = hide => {
     try { hide ? localStorage.setItem(HIDE_KEY, "1") : localStorage.removeItem(HIDE_KEY); } catch {}
@@ -181,18 +218,18 @@
     try {
       await navigator.clipboard.writeText(code);
       if (stepsHidden()) {
-        statusEl.replaceChildren("Snippet copied. Run it in the Browser Console (Ctrl+Shift+J), then press Paste result. ");
+        statusEl.replaceChildren(`${short} `);
         const again = el("a", "", "Show the steps again");
         again.href = "#";
         again.addEventListener("click", ev => {
           ev.preventDefault();
           setStepsHidden(false);
-          showMsg({ title: "Snippet copied to the clipboard", steps: after, note, code, canHide: true });
+          showMsg({ title, steps: after, note, code, canHide: true });
         });
         statusEl.append(again);
         return;
       }
-      showMsg({ title: "Snippet copied to the clipboard", steps: after, note, code, canHide: true });
+      showMsg({ title, steps: after, note, code, canHide: true });
     } catch (e) {
       showMsg({
         title: "Could not copy the snippet", error: true,
@@ -201,6 +238,25 @@
       });
     }
   };
+
+  // Copies a snippet and shows how to run it. `action` is the action's snippet, or undefined for a plain read.
+  const copySnippet = (origin, action) => copyWithSteps({
+    code: snippet(origin, action),
+    title: action ? `Snippet copied: ${action.label}` : "Snippet copied to the clipboard",
+    after: [
+      "Press Ctrl+Shift+J to open the Browser Console.",
+      action
+        ? "Paste the snippet and press Enter. It applies the change, then reads the history again and copies it."
+        : "Paste the snippet and press Enter. It answers with how many records it copied.",
+      "Come back here and press Paste result.",
+    ],
+    note: action
+      ? `The change goes to the ${action.private ? "private" : "normal"} history, so a ${action.private ? "private" : "normal"} window must be open while the snippet runs.`
+      : "To read the private history, keep a private window (Ctrl+Shift+P) open while the snippet runs.",
+    short: `${action ? `Snippet copied (${action.label})` : "Snippet copied"}. Run it in the Browser Console (Ctrl+Shift+J), then press Paste result.`,
+  });
+
+  $("copySnippet").addEventListener("click", () => copySnippet($("allSites").checked ? null : location.origin));
 
   // Opens the file of the normal history in the JSON viewer, as the storage page does with notificationstore.json.
   // A file: URL opened by Firefox itself shows up in the JSON viewer; the system principal lets the Browser Console
@@ -212,316 +268,37 @@
       "win.gBrowser.selectedTab = win.gBrowser.addTab(PathUtils.toFileURI(path), {",
       "  triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),",
       "});",
-      // Close the Browser Console once the tab is open, as the live updates snippet does.
-      'ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs")',
-      '  .setTimeout(() => Services.wm.getMostRecentWindow("devtools:webconsole")?.close(), 500);',
     ].join("\n"),
     title: "Snippet copied to the clipboard",
     after: [
       "Press Ctrl+Shift+J to open the Browser Console.",
       "Press Ctrl+V to paste the snippet, then Enter.",
-      "notificationhistory.json opens in a new tab and the console closes.",
+      "notificationhistory.json opens in a new tab.",
     ],
     note: "Only the normal history is in this file; the private one stays in memory. If the file does not exist yet, the tab shows a file-not-found error.",
     short: "Snippet copied. Run it in the Browser Console (Ctrl+Shift+J) to open notificationhistory.json in a tab.",
   }));
 
-  // The origins the bridge serves: only this one.
-  const siblingOrigins = () => [location.origin];
+  // The origin of the last pasted result: an action reads the history again with it, so the view keeps its filter.
+  let shownOrigin = null;
 
-  // Live updates: a bridge between this page and the history. The snippet runs bridgeParent in a system sandbox
-  // (not in the console's window, so the bridge outlives the console) and loads bridgeChild as a frame script into
-  // every tab. The frame script defines window.notifHistory on pages whose origin is one of ORIGINS; its calls
-  // travel by message to bridgeParent, which uses NotificationHistoryService. Both functions are sent to Firefox as
-  // source text, so they use only their arguments and the globals of where they run. The bridge lasts until Firefox
-  // closes, until Turn off, or until the snippet runs again (a new bridge turns the old one off first).
-  function bridgeParent(ORIGINS, GEN, CHILD_URL) {
-    const { NotificationHistoryService: service } = ChromeUtils.importESModule(
-      "moz-src:///browser/components/notificationhistory/NotificationHistoryService.sys.mjs");
-    const { PrivateBrowsingUtils } = ChromeUtils.importESModule("resource://gre/modules/PrivateBrowsingUtils.sys.mjs");
-    const OFF_TOPIC = "notiftest-history-bridge-off";
-    const PREF = "browser.notificationHistory.enabled";
-    const windowOf = isPrivate => [...Services.wm.getEnumerator("navigator:browser")]
-      .find(w => !w.closed && PrivateBrowsingUtils.isWindowPrivate(w) === isPrivate);
-
-    // One long-lived connection per history, only to hear its changes. A history can only be reached through a
-    // window of its kind, so a missing one is connected when such a window opens.
-    const changed = () => Services.mm.broadcastAsyncMessage("NotifTest:HistoryChanged", { gen: GEN });
-    const watched = new Map();
-    const watch = () => {
-      for (const isPrivate of [false, true]) {
-        const win = !watched.has(isPrivate) && windowOf(isPrivate);
-        if (win) {
-          const connection = service.connect(win);
-          connection.addListener(changed);
-          watched.set(isPrivate, connection);
-        }
-      }
-    };
-
-    const read = async (isPrivate, origin) => {
-      const win = windowOf(isPrivate);
-      if (!win) return null;
-      const connection = service.connect(win);
-      try {
-        const records = await connection.list({ sort: { field: "timestamp", dir: "desc" } });
-        return origin ? records.filter(r => r.originNoSuffix === origin) : records;
-      } finally {
-        connection.disconnect();
-      }
-    };
-
-    const act = async ({ method, private: isPrivate, ids } = {}) => {
-      if (!["markRead", "remove"].includes(method) || typeof isPrivate !== "boolean" ||
-          !Array.isArray(ids) || ids.length > 1000 || !ids.every(id => typeof id === "string")) {
-        throw new Error("bad action");
-      }
-      const win = windowOf(isPrivate);
-      if (!win) throw new Error(`no ${isPrivate ? "private" : "normal"} window is open`);
-      const connection = service.connect(win);
-      try {
-        // remove() also keeps an Undo copy for 10 s, but only in memory: from here a delete is final.
-        await connection[method](ids);
-      } finally {
-        connection.disconnect();
-      }
-    };
-
-    const onCall = async ({ target: browser, data: { gen, id, method, arg } }) => {
-      if (gen !== GEN) return;
-      const reply = data => {
-        try { browser.messageManager?.sendAsyncMessage("NotifTest:HistoryReply", { gen: GEN, id, ...data }); } catch {}
-      };
-      try {
-        // The frame script already checks the page; this repeats it in the parent, where the page cannot lie.
-        if (!ORIGINS.includes(browser.currentURI?.prePath)) throw new Error("only the test page can use the bridge");
-        watch();
-        let result = null;
-        if (method === "read") {
-          const origin = arg?.origin ?? null;
-          if (origin !== null && !ORIGINS.includes(origin)) throw new Error("bad origin");
-          result = JSON.parse(JSON.stringify({
-            readAt: Date.now(), enabled: service.enabled, origin,
-            public: await read(false, origin), private: await read(true, origin),
-          }));
-        } else if (method === "act") {
-          await act(arg);
-        } else if (method === "off") {
-          // Reply first: off() makes the frame scripts stop listening, so a later reply would never arrive.
-          reply({ result });
-          off();
-          return;
-        } else {
-          throw new Error(`unknown method ${method}`);
-        }
-        reply({ result });
-      } catch (e) {
-        reply({ error: String(e?.message ?? e) });
-      }
-    };
-
-    // New windows can bring the missing history; closing the last private window erases the private one; the pref
-    // turns recording on or off. In each case the page reads again.
-    const TOPICS = ["browser-delayed-startup-finished", "last-pb-context-exited", OFF_TOPIC];
-    const observer = {
-      observe(subject, topic) {
-        if (topic === OFF_TOPIC) {
-          off();
-          return;
-        }
-        watch();
-        changed();
-      },
-    };
-
-    function off() {
-      for (const topic of TOPICS) Services.obs.removeObserver(observer, topic);
-      Services.prefs.removeObserver(PREF, observer);
-      Services.mm.removeMessageListener("NotifTest:HistoryCall", onCall);
-      Services.mm.removeDelayedFrameScript(CHILD_URL);
-      for (const connection of watched.values()) connection.disconnect();
-      watched.clear();
-      Services.mm.broadcastAsyncMessage("NotifTest:HistoryOff", { gen: GEN });
-      // Only clear the shared record if it is still this bridge's (a newer one may already have replaced it).
-      if (Services.notiftestBridgeGen === GEN) Services.notiftestBridgeGen = Services.notiftestBridgeOrigins = null;
-    }
-
-    for (const topic of TOPICS) Services.obs.addObserver(observer, topic);
-    Services.prefs.addObserver(PREF, observer);
-    Services.mm.addMessageListener("NotifTest:HistoryCall", onCall);
-    watch();
-    // allowDelayedLoad: also in tabs opened later, and again when a tab changes process.
-    Services.mm.loadFrameScript(CHILD_URL, true);
-    // Remembered on Services (a long-lived singleton, unlike this sandbox) so a later run of the snippet, from any
-    // of the sibling origins, can see a matching bridge is already live and leave it alone instead of tearing it
-    // down and racing its own setup against the old teardown in every already-connected tab.
-    Services.notiftestBridgeGen = GEN;
-    Services.notiftestBridgeOrigins = ORIGINS;
-  }
-
-  // The frame script: it runs in every tab, and does something only on pages whose origin is one of ORIGINS.
-  function bridgeChild(ORIGINS, GEN) {
-    const { utils: Cu } = Components;
-    const pending = new Map();
-    let nextId = 0;
-    let page = null; // the window of ORIGINS where notifHistory is defined, or null
-    const fire = (win, type) => win.dispatchEvent(new win.CustomEvent(type));
-
-    const inject = win => {
-      try {
-        if (win !== content || !ORIGINS.includes(win.location.origin)) return;
-      } catch {
-        return;
-      }
-      const doc = win.document;
-      // A promise of the page, settled by onReply.
-      const call = (method, arg) => new win.Promise((resolve, reject) => {
-        const id = ++nextId;
-        pending.set(id, { win, doc, resolve, reject });
-        sendAsyncMessage("NotifTest:HistoryCall", { gen: GEN, id, method, arg: JSON.parse(JSON.stringify(arg ?? null)) });
-      });
-      const api = Cu.createObjectIn(win);
-      Cu.exportFunction(arg => call("read", arg), api, { defineAs: "read" });
-      Cu.exportFunction(arg => call("act", arg), api, { defineAs: "act" });
-      Cu.exportFunction(() => call("off"), api, { defineAs: "off" });
-      Cu.waiveXrays(win).notifHistory = api;
-      page = win;
-      fire(win, "notifhistorybridge");
-    };
-
-    const onReply = ({ data }) => {
-      const p = data.gen === GEN && pending.get(data.id);
-      if (!p) return;
-      pending.delete(data.id);
-      // The page may have gone away (reload, navigation) while the parent worked.
-      if (Cu.isDeadWrapper(p.win) || p.win.document !== p.doc) return;
-      if ("error" in data) p.reject(new p.win.Error(data.error));
-      else p.resolve(Cu.cloneInto(data.result ?? null, p.win));
-    };
-    const onChanged = ({ data }) => {
-      if (data.gen === GEN && page && !Cu.isDeadWrapper(page)) fire(page, "notifhistorychange");
-    };
-    // Each new document of the tab: define notifHistory before the page's scripts run.
-    const onWindowCreated = e => {
-      if (e.target.defaultView !== content) return;
-      page = null;
-      inject(content);
-    };
-    const onOff = ({ data }) => {
-      if (data.gen !== GEN) return;
-      removeMessageListener("NotifTest:HistoryReply", onReply);
-      removeMessageListener("NotifTest:HistoryChanged", onChanged);
-      removeMessageListener("NotifTest:HistoryOff", onOff);
-      removeEventListener("DOMWindowCreated", onWindowCreated);
-      pending.clear();
-      if (page && !Cu.isDeadWrapper(page)) {
-        try { delete Cu.waiveXrays(page).notifHistory; } catch {}
-        fire(page, "notifhistorybridgeoff");
-      }
-      page = null;
-    };
-
-    addMessageListener("NotifTest:HistoryReply", onReply);
-    addMessageListener("NotifTest:HistoryChanged", onChanged);
-    addMessageListener("NotifTest:HistoryOff", onOff);
-    addEventListener("DOMWindowCreated", onWindowCreated);
-    inject(content); // the page that is already open
-  }
-
-  const bridgeSnippet = origins => [
-    "(() => {",
-    `  const origins = ${JSON.stringify(origins)};`,
-    // A bridge from an earlier run already covers these origins: leave it alone. Tearing it down and setting up a
-    // new one anyway would race the old cleanup message against the new one's setup in every tab it already
-    // reaches, and could leave some of them disconnected.
-    "  if (Services.notiftestBridgeOrigins && origins.every(o => Services.notiftestBridgeOrigins.includes(o))) {",
-    '    return `Live updates already on for ${origins.join(", ")}.`;',
-    "  }",
-    // Turn off any (non-matching) bridge from an earlier run, so a second run does not leave two of them.
-    '  Services.obs.notifyObservers(null, "notiftest-history-bridge-off");',
-    "  const gen = Date.now();",
-    `  const childSource = ${JSON.stringify(String(bridgeChild))};`,
-    `  const parentSource = ${JSON.stringify(String(bridgeParent))};`,
-    '  const childUrl = "data:application/javascript;charset=utf-8," + encodeURIComponent(`(${childSource})(${JSON.stringify(origins)}, ${gen});`);',
-    "  const sandbox = Cu.Sandbox(Services.scriptSecurityManager.getSystemPrincipal(), {",
-    '    wantGlobalProperties: ["ChromeUtils"], sandboxName: "notiftest history bridge",',
-    "  });",
-    "  Cu.evalInSandbox(`(${parentSource})`, sandbox)(origins, gen, childUrl);",
-    '  ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs")',
-    '    .setTimeout(() => Services.wm.getMostRecentWindow("devtools:webconsole")?.close(), 500);',
-    '  return `Live updates on for ${origins.join(", ")}.`;',
-    "})()",
-  ].join("\n");
-
-  $("bridgeOn").addEventListener("click", () => copyWithSteps({
-    code: bridgeSnippet(siblingOrigins()),
-    title: "Snippet copied to the clipboard",
-    after: [
-      "Press Ctrl+Shift+J to open the Browser Console.",
-      "Press Ctrl+V to paste the snippet, then Enter. The console closes by itself.",
-      "This page connects at once and refreshes on every change, until Firefox closes or you turn it off.",
-    ],
-    note: "To see the private history, keep a private window (Ctrl+Shift+P) open. The page also connects in private windows and other tabs of this site without running the snippet again.",
-    short: "Snippet copied. Run it in the Browser Console (Ctrl+Shift+J) to turn on live updates.",
-  }));
-
-  $("bridgeOff").addEventListener("click", async () => {
-    try {
-      await window.notifHistory?.off();
-    } catch (e) {
-      showMsg({ title: "Could not turn off live updates", error: true, steps: ["Restart Firefox to drop the bridge."], note: errText(e) });
-    }
-  });
-
-  // Reads through the bridge; changes that arrive during a read trigger one more read when it ends.
-  let liveBusy = false, liveAgain = false;
-  const liveRead = async () => {
-    if (!window.notifHistory) return;
-    if (liveBusy) {
-      liveAgain = true;
-      return;
-    }
-    liveBusy = true;
-    try {
-      render(await window.notifHistory.read({ origin: $("allSites").checked ? null : location.origin }));
-    } catch (e) {
-      showMsg({ title: "Live updates could not read the history", error: true, steps: ["Turn live updates on again."], note: errText(e) });
-    } finally {
-      liveBusy = false;
-      if (liveAgain) {
-        liveAgain = false;
-        liveRead();
-      }
-    }
-  };
-
-  const showBridgeState = () => {
-    const on = !!window.notifHistory;
-    $("bridgeOn").hidden = on;
-    $("bridgeOff").hidden = !on;
-    $("bridgeState").textContent = on ? "● Live: the page refreshes on every change" : "";
-  };
-
-  window.addEventListener("notifhistorybridge", () => { showBridgeState(); liveRead(); });
-  window.addEventListener("notifhistorybridgeoff", () => {
-    showBridgeState();
-    if (statusEl.textContent) statusEl.textContent += " (live updates off: no longer refreshed)";
-  });
-  window.addEventListener("notifhistorychange", liveRead);
-  $("allSites").addEventListener("change", liveRead);
-
-  // Marks records read or deletes them through the bridge, with no confirmation; the change event refreshes the page.
-  // `records` are the cards' records, all from one history.
-  const act = async (method, records, isPrivate) => {
+  // Marks records read, or deletes them after a confirmation. `records` are the cards' records, all from one history.
+  const act = (method, records, isPrivate) => {
     const n = records.length;
     const noun = `${n} record${n === 1 ? "" : "s"}`;
     const kind = isPrivate ? "private" : "normal";
-    try {
-      if (!window.notifHistory) throw new Error("live updates are off: turn them on again");
-      await window.notifHistory.act({ method, private: isPrivate, ids: records.map(r => r.id) });
-    } catch (e) {
-      showMsg({ title: `Could not ${method === "remove" ? "delete" : "mark read"} ${noun} (${kind})`, error: true, steps: [], note: errText(e) });
+    if (method === "remove") {
+      const which = n === 1 ? `"${records[0].title || "(no title)"}"` : `these ${noun}`;
+      const where = isPrivate ? "the private history" : "the normal history (notificationhistory.json)";
+      if (!confirm(`Delete ${which} from ${where}?\n\nThe snippet deletes it for good: Firefox's Undo lasts 10 seconds and only in its own UI.`)) return;
     }
+    copySnippet(shownOrigin, {
+      method,
+      private: isPrivate,
+      ids: records.map(r => r.id),
+      label: `${method === "remove" ? "delete" : "mark read"} ${noun} (${kind})`,
+      done: `${method === "remove" ? "Deleted" : "Marked read"} ${noun} in the ${kind} history`,
+    });
   };
 
   const actButton = (text, cls, onClick) => {
@@ -595,43 +372,6 @@
       if (unread.length) acts.append(actButton(`Mark all read (${unread.length})`, "secondary", () => act("markRead", unread, isPrivate)));
       acts.append(actButton(`Delete all (${list.length})`, "danger", () => act("remove", list, isPrivate)));
       s.append(acts);
-
-      // Selection: a checkbox on each card, and buttons that act on the checked records of this section only. It is
-      // kept across renders (live updates redraw the page on every change), minus the records that are gone.
-      const selected = selections[isPrivate];
-      const ids = new Set(list.map(r => r.id));
-      for (const id of selected) if (!ids.has(id)) selected.delete(id);
-      const picked = () => list.filter(r => selected.has(r.id));
-      const allBox = el("input");
-      allBox.type = "checkbox";
-      const allLabel = el("label", "opt");
-      allLabel.append(allBox, "Select all");
-      const markSel = actButton("", "secondary", () => act("markRead", picked().filter(r => !r.read), isPrivate));
-      const delSel = actButton("", "danger", () => act("remove", picked(), isPrivate));
-      const selActs = el("div", "acts");
-      selActs.append(allLabel, markSel, delSel);
-      s.append(selActs);
-
-      const picks = [];
-      const update = () => {
-        const unreadPicked = picked().filter(r => !r.read).length;
-        markSel.textContent = `Mark selection read (${unreadPicked})`;
-        markSel.disabled = !unreadPicked;
-        delSel.textContent = `Delete selection (${selected.size})`;
-        delSel.disabled = !selected.size;
-        allBox.checked = selected.size === list.length;
-        allBox.indeterminate = selected.size > 0 && selected.size < list.length;
-      };
-      const setPicked = (r, box, on) => {
-        box.checked = on;
-        on ? selected.add(r.id) : selected.delete(r.id);
-        box.closest(".card")?.classList.toggle("selected", on);
-      };
-      allBox.addEventListener("change", () => {
-        for (const [r, box] of picks) setPicked(r, box, allBox.checked);
-        update();
-      });
-
       const grid = el("div", "grid");
       for (const r of list) {
         const box = el("input", "pick");
@@ -655,6 +395,7 @@
     }
     parts.push(section(result.public, false), section(result.private, true));
     out.replaceChildren(...parts);
+    shownOrigin = result.origin;
     const scope = result.origin ? `origin ${result.origin}` : "all sites";
     statusEl.textContent = `Read ${new Date(result.readAt).toLocaleTimeString()}, ${scope}`;
   };
