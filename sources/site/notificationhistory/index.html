@@ -67,6 +67,11 @@
   .acts { display: flex; flex-wrap: wrap; gap: .4rem; margin: .6rem 0 0; }
   .history > .acts { margin: 0 0 .8rem; }
   button.small { padding: .25rem .75rem; font-size: .82rem; }
+  button:disabled { opacity: .45; cursor: default; pointer-events: none; }
+  .acts label.opt { display: inline-flex; gap: .35rem; align-items: center; margin-right: .3rem; }
+  .card .title input.pick { margin: 0 .45rem 0 0; vertical-align: middle; width: 1rem; height: 1rem; cursor: pointer; }
+  .card.selected { outline: 2px solid #0060df; outline-offset: -1px; }
+  .history.private .card.selected { outline-color: var(--pb); }
   button.danger { background: #c500421a; color: #c50042; border-color: #c5004240; box-shadow: none; }
   button.danger:hover { background: #c500422e; }
   @media (prefers-color-scheme: dark) { button.danger { color: #ff8aa8; background: #ff8aa81f; border-color: #ff8aa840; } }
@@ -406,6 +411,40 @@
       if (unread.length) acts.append(actButton(`Mark all read (${unread.length})`, "secondary", () => act("markRead", unread, isPrivate)));
       acts.append(actButton(`Delete all (${list.length})`, "danger", () => act("remove", list, isPrivate)));
       s.append(acts);
+
+      // Selection: a checkbox on each card, and buttons that act on the checked records of this section only.
+      const selected = new Set();
+      const picked = () => list.filter(r => selected.has(r.id));
+      const allBox = el("input");
+      allBox.type = "checkbox";
+      const allLabel = el("label", "opt");
+      allLabel.append(allBox, "Select all");
+      const markSel = actButton("", "secondary", () => act("markRead", picked().filter(r => !r.read), isPrivate));
+      const delSel = actButton("", "danger", () => act("remove", picked(), isPrivate));
+      const selActs = el("div", "acts");
+      selActs.append(allLabel, markSel, delSel);
+      s.append(selActs);
+
+      const picks = [];
+      const update = () => {
+        const unreadPicked = picked().filter(r => !r.read).length;
+        markSel.textContent = `Mark selection read (${unreadPicked})`;
+        markSel.disabled = !unreadPicked;
+        delSel.textContent = `Delete selection (${selected.size})`;
+        delSel.disabled = !selected.size;
+        allBox.checked = selected.size === list.length;
+        allBox.indeterminate = selected.size > 0 && selected.size < list.length;
+      };
+      const setPicked = (r, box, on) => {
+        box.checked = on;
+        on ? selected.add(r.id) : selected.delete(r.id);
+        box.closest(".card")?.classList.toggle("selected", on);
+      };
+      allBox.addEventListener("change", () => {
+        for (const [r, box] of picks) setPicked(r, box, allBox.checked);
+        update();
+      });
+
       const grid = el("div", "grid");
       for (const r of list) {
         const box = el("input", "pick");
@@ -414,7 +453,6 @@
         box.addEventListener("change", () => { setPicked(r, box, box.checked); update(); });
         picks.push([r, box]);
         grid.append(card(r, isPrivate, box));
-        if (selected.has(r.id)) setPicked(r, box, true);
       }
       s.append(grid);
       update();
