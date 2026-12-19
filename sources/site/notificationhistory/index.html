@@ -152,6 +152,15 @@
   };
   $("hideSteps").addEventListener("change", e => setStepsHidden(e.target.checked));
 
+  // "Don't show this again" hides the steps shown after a successful copy (errors always show). It is kept in
+  // localStorage, so it survives restarts of Firefox (not in private windows, whose storage is erased).
+  const HIDE_KEY = "notiftest.history.hideSteps";
+  const stepsHidden = () => { try { return localStorage.getItem(HIDE_KEY) === "1"; } catch { return false; } };
+  const setStepsHidden = hide => {
+    try { hide ? localStorage.setItem(HIDE_KEY, "1") : localStorage.removeItem(HIDE_KEY); } catch {}
+  };
+  $("hideSteps").addEventListener("change", e => setStepsHidden(e.target.checked));
+
   const msgBox = $("msgBox");
   $("msgClose").addEventListener("click", () => msgBox.close());
   const showMsg = ({ title, error, steps, note, code, openSnippet, canHide }) => {
@@ -172,18 +181,18 @@
     try {
       await navigator.clipboard.writeText(code);
       if (stepsHidden()) {
-        statusEl.replaceChildren(`${short} `);
+        statusEl.replaceChildren("Snippet copied. Run it in the Browser Console (Ctrl+Shift+J), then press Paste result. ");
         const again = el("a", "", "Show the steps again");
         again.href = "#";
         again.addEventListener("click", ev => {
           ev.preventDefault();
           setStepsHidden(false);
-          showMsg({ title, steps: after, note, code, canHide: true });
+          showMsg({ title: "Snippet copied to the clipboard", steps: after, note, code, canHide: true });
         });
         statusEl.append(again);
         return;
       }
-      showMsg({ title, steps: after, note, code, canHide: true });
+      showMsg({ title: "Snippet copied to the clipboard", steps: after, note, code, canHide: true });
     } catch (e) {
       showMsg({
         title: "Could not copy the snippet", error: true,
