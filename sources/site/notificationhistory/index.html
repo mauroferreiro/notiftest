@@ -195,6 +195,10 @@
     '  Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(JSON.stringify(result));',
     '  const n = list => list ? list.length : "no window";',
     `  const done = ${JSON.stringify(action ? `${action.done}. ` : "")};`,
+    // Close the Browser Console once the result is on the clipboard, so Ctrl+V can go straight to the page. The
+    // short delay lets the console print the answer first; on an error the snippet never gets here and it stays open.
+    '  const { setTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");',
+    '  setTimeout(() => Services.wm.getMostRecentWindow("devtools:webconsole")?.close(), 500);',
     "  return `${done}Copied. Normal: ${n(result.public)}, private: ${n(result.private)}`;",
     "})()",
   ].join("\n");
@@ -256,8 +260,8 @@
     title: "Snippet copied to the clipboard",
     after: [
       "Press Ctrl+Shift+J to open the Browser Console.",
-      "Paste the snippet and press Enter. It answers with how many records it copied.",
-      "Come back here and press Ctrl+V (or Paste result).",
+      "Paste the snippet and press Enter. It copies the records and closes the console.",
+      "Press Ctrl+V here (or Paste result).",
     ],
     note: "To read the private history, keep a private window (Ctrl+Shift+P) open while the snippet runs.",
     short: "Snippet copied. Run it in the Browser Console (Ctrl+Shift+J), then press Ctrl+V here.",
@@ -309,20 +313,16 @@
     }
     $("bannerText").replaceChildren(
       `Snippet copied (${action.label}). Open the Browser Console (`, key("Ctrl+Shift+J"), "), press ", key("Ctrl+V"),
-      " and Enter there, then come back and press ", key("Ctrl+V"), " on this page to refresh.");
+      " and Enter there; the console closes by itself. Then press ", key("Ctrl+V"), " on this page to refresh.");
     banner.hidden = false;
   };
 
-  // Marks records read, or deletes them after a confirmation. `records` are the cards' records, all from one history.
+  // Marks records read or deletes them. No confirmation here: nothing changes until the snippet runs in the console.
+  // `records` are the cards' records, all from one history.
   const act = (method, records, isPrivate) => {
     const n = records.length;
     const noun = `${n} record${n === 1 ? "" : "s"}`;
     const kind = isPrivate ? "private" : "normal";
-    if (method === "remove") {
-      const which = n === 1 ? `"${records[0].title || "(no title)"}"` : `these ${noun}`;
-      const where = isPrivate ? "the private history" : "the normal history (notificationhistory.json)";
-      if (!confirm(`Delete ${which} from ${where}?\n\nThe snippet deletes it for good: Firefox's Undo lasts 10 seconds and only in its own UI.`)) return;
-    }
     copyAction(shownOrigin, {
       method,
       private: isPrivate,
