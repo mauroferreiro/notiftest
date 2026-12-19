@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="data:," />
+<title>Notification history</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; --pb: #8000d7; }
+  @media (prefers-color-scheme: dark) { :root { --pb: #c689ff; } }
+  body { max-width: 1100px; margin: 0 auto; padding: 0 1.2rem 3rem; }
+  nav { display: flex; gap: .4rem; align-items: center; padding: .8rem 0; margin-bottom: 1rem; border-bottom: 1px solid #8884; }
+  nav a { padding: .35rem .9rem; border-radius: 999px; text-decoration: none; font-size: .9rem; font-weight: 500;
+          color: #0060df; border: 1px solid #0060df33; background: #0060df1a; }
+  nav a:hover { background: #0060df2e; border-color: #0060df66; }
+  nav a[aria-current="page"] { background: #0060df; color: #fff; border-color: transparent; }
+  @media (prefers-color-scheme: dark) {
+    nav a { color: #80b3ff; background: #80b3ff1f; border-color: #80b3ff40; }
+    nav a:hover { background: #80b3ff38; border-color: #80b3ff80; }
+    nav a[aria-current="page"] { background: #0060df; color: #fff; }
+  }
+  h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+  .intro { opacity: .75; margin: 0 0 1rem; max-width: 62rem; }
+  .bar { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-bottom: .8rem; }
+  .status { font-size: .85rem; opacity: .7; }
+  label.opt { font-size: .9rem; }
+  button { font: inherit; font-weight: 500; padding: .5rem 1rem; border-radius: 999px; border: 1px solid transparent;
+           background: #0060df; color: #fff; cursor: pointer; box-shadow: 0 1px 2px #0003;
+           transition: background .15s, transform .05s; }
+  button:hover { background: #0250bb; }
+  button:active { transform: translateY(1px); }
+  button:focus-visible { outline: 2px solid #0060df; outline-offset: 2px; }
+  button.secondary { background: #0060df1a; color: #0060df; border-color: #0060df33; box-shadow: none; }
+  button.secondary:hover { background: #0060df2e; }
+  @media (prefers-color-scheme: dark) { button.secondary { color: #80b3ff; background: #80b3ff1f; border-color: #80b3ff40; } }
+  dialog { width: min(34rem, 92vw); border: 1px solid #8885; border-radius: 14px; padding: 1.2rem 1.4rem;
+           box-shadow: 0 10px 40px #0006; background: Canvas; color: CanvasText; }
+  dialog::backdrop { background: #0006; }
+  dialog h2 { font-size: 1.15rem; margin: 0 0 .6rem; }
+  dialog h2.error { color: #c50042; }
+  dialog ol { margin: 0 0 .8rem; padding-left: 1.3rem; line-height: 1.6; }
+  dialog .actions { text-align: right; margin-top: 1rem; }
+  #snippetBox { margin-top: .5rem; }
+  #snippetText { margin: .4rem 0 0; padding: .6rem .8rem; border-radius: 8px; background: #8882; overflow: auto;
+                 font-family: ui-monospace, Consolas, monospace; font-size: .78rem; white-space: pre; }
+  .warn { border: 1px solid #c5004266; background: #c500421a; border-radius: 10px; padding: .6rem .9rem; margin: .8rem 0; font-size: .9rem; }
+  /* Each history is its own block; the private one is purple, like Firefox private windows. */
+  .history { border: 2px solid #8885; border-radius: 14px; padding: .4rem 1rem 1rem; margin: 1.2rem 0; }
+  .history.private { border-color: var(--pb); background: color-mix(in srgb, var(--pb) 6%, transparent); }
+  .history h2 { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; font-size: 1.15rem; margin: .6rem 0 .2rem; }
+  .history.private h2 { color: var(--pb); }
+  .history .sub { font-size: .85rem; opacity: .75; margin: 0 0 .7rem; }
+  .count { font-size: .8rem; font-weight: 500; padding: .1rem .6rem; border-radius: 999px; background: #8882; white-space: nowrap; color: CanvasText; }
+  .badge { display: inline-block; font-size: .72rem; font-weight: 600; padding: .05rem .5rem; border-radius: 999px; margin-left: .4rem; vertical-align: middle; }
+  .badge.pb { background: var(--pb); color: #fff; }
+  .badge.normal { background: #8883; }
+  .badge.unread { background: #0060df; color: #fff; }
+  .empty { opacity: .7; font-size: .9rem; margin: .3rem 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: .8rem; }
+  .card { border: 1px solid #8884; border-radius: 12px; padding: .8rem 1rem; background: Canvas; }
+  .history.private .card { border-color: color-mix(in srgb, var(--pb) 45%, transparent); }
+  .card .title { font-weight: 600; }
+  .card .body { opacity: .85; margin: .1rem 0 .6rem; }
+  .card dl { display: grid; grid-template-columns: max-content 1fr; gap: .15rem .9rem; margin: 0; font-size: .82rem; }
+  .card dt { opacity: .65; }
+  .card dd { margin: 0; word-break: break-all; font-family: ui-monospace, Consolas, monospace; }
+  details.raw { margin-top: .6rem; border-top: 1px solid #8883; padding-top: .4rem; }
+  details.raw summary { cursor: pointer; font-size: .82rem; font-weight: 600; opacity: .8; }
+  details.raw summary:hover { opacity: 1; }
+  details.raw pre { margin: .5rem 0 0; padding: .6rem .8rem; border-radius: 8px; background: #8882; overflow: auto; max-height: 18rem;
+                    font-family: ui-monospace, Consolas, monospace; font-size: .78rem; white-space: pre-wrap; word-break: break-all; }
+  .note { margin-top: 2rem; font-size: .85rem; opacity: .7; }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/">← Test page</a>
+  <a href="/notificationsstorage/">Notification storage</a>
+  <a href="/notificationhistory/" aria-current="page">Notification history</a>
+</nav>
+
+<h1>Notification history</h1>
+<p class="intro">What Firefox keeps in the notification history (<code>browser.notificationHistory.enabled</code>), split into the history of
+  normal windows (<code>notificationhistory.json</code> in the profile) and the history of private windows (memory only, erased when the last
+  private window closes). Web pages cannot read it, so a snippet reads it from the Browser Console and copies it to the clipboard; then
+  <b>Paste result</b> shows it here.</p>
+
+<div class="bar">
+  <button id="copySnippet">Copy snippet</button>
+  <button id="paste" class="secondary">Paste result</button>
+  <label class="opt"><input type="checkbox" id="allSites" /> All sites (not only this origin)</label>
+  <span class="status" id="status"></span>
+</div>
+
+<dialog id="msgBox" aria-labelledby="msgTitle">
+  <h2 id="msgTitle"></h2>
+  <ol id="msgSteps"></ol>
+  <p class="status" id="msgNote"></p>
+  <details id="snippetBox">
+    <summary class="status">Show the snippet</summary>
+    <pre id="snippetText"></pre>
+  </details>
+  <div class="actions"><button id="msgClose" autofocus>Got it</button></div>
+</dialog>
+
+<div id="out"><p class="empty">Nothing read yet. Press <b>Copy snippet</b>, run it in the Browser Console, then press <b>Paste result</b>.</p></div>
+
+<p class="note">The private history is only reachable through a private window, so the snippet needs one open to read it. Private records carry
+  <code>^privateBrowsingId=1</code> in <code>origin</code>; the filter of this page uses <code>originNoSuffix</code>, so it finds both. A container
+  tab shows up in <code>userContextId</code>.</p>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const out = $("out"), statusEl = $("status");
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const errText = e => e ? `${e.name ? e.name + ": " : ""}${e.message ?? e}` : "unknown error";
+  const fmt = v => typeof v === "object" ? JSON.stringify(v) : String(v);
+  const MARK = "notifTestHistory";
+
+  // The history lives in the parent process, behind NotificationHistoryService. connect(window) picks the history
+  // by the window: a private window gives the private history, any other the public one. So the snippet looks for
+  // one window of each kind; a missing kind comes back as null ("no window to read it from"), not as an empty list.
+  const snippet = allSites => [
+    // Top-level await makes the console print the returned message, not a pending Promise; the function keeps the
+    // consts out of the console scope, so the snippet can run again.
+    "await (async () => {",
+    '  const { NotificationHistoryService: service } = ChromeUtils.importESModule(',
+    '    "moz-src:///browser/components/notificationhistory/NotificationHistoryService.sys.mjs");',
+    '  const { PrivateBrowsingUtils } = ChromeUtils.importESModule("resource://gre/modules/PrivateBrowsingUtils.sys.mjs");',
+    '  const windows = [...Services.wm.getEnumerator("navigator:browser")];',
+    `  const origin = ${allSites ? "null" : JSON.stringify(location.origin)};`,
+    "  const read = async win => {",
+    "    if (!win) return null;",
+    "    const connection = service.connect(win);",
+    "    try {",
+    '      const records = await connection.list({ sort: { field: "timestamp", dir: "desc" } });',
+    "      return origin ? records.filter(r => r.originNoSuffix === origin) : records;",
+    "    } finally {",
+    "      connection.disconnect();",
+    "    }",
+    "  };",
+    "  const result = {",
+    `    ${MARK}: 1,`,
+    "    readAt: Date.now(),",
+    "    enabled: service.enabled,",
+    "    origin,",
+    "    public: await read(windows.find(w => !PrivateBrowsingUtils.isWindowPrivate(w))),",
+    "    private: await read(windows.find(w => PrivateBrowsingUtils.isWindowPrivate(w))),",
+    "  };",
+    '  Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(JSON.stringify(result));',
+    '  const n = list => list ? list.length : "no window";',
+    "  return `Copied. Normal: ${n(result.public)}, private: ${n(result.private)}`;",
+    "})()",
+  ].join("\n");
+
+  const msgBox = $("msgBox");
+  $("msgClose").addEventListener("click", () => msgBox.close());
+  const showMsg = ({ title, error, steps, note, code, openSnippet }) => {
+    $("msgTitle").textContent = title;
+    $("msgTitle").className = error ? "error" : "";
+    $("msgSteps").replaceChildren(...steps.map(s => el("li", "", s)));
+    $("msgNote").textContent = note ?? "";
+    $("snippetBox").hidden = !code;
+    $("snippetText").textContent = code ?? "";
+    $("snippetBox").open = !!openSnippet;
+    if (!msgBox.open) msgBox.showModal();
+  };
+
+  $("copySnippet").addEventListener("click", async () => {
+    const code = snippet($("allSites").checked);
+    const after = [
+      "Press Ctrl+Shift+J to open the Browser Console.",
+      "Paste the snippet and press Enter. It answers with how many records it copied.",
+      "Come back here and press Paste result.",
+    ];
+    const note = "To read the private history, keep a private window (Ctrl+Shift+P) open while the snippet runs.";
+    try {
+      await navigator.clipboard.writeText(code);
+      showMsg({ title: "Snippet copied to the clipboard", steps: after, note, code });
+    } catch (e) {
+      showMsg({
+        title: "Could not copy the snippet", error: true,
+        steps: ["Copy the snippet below by hand.", ...after],
+        note: `${errText(e)}. ${note}`, code, openSnippet: true,
+      });
+    }
+  });
+
+  const fieldsOf = r => ({
+    id: r.id,
+    kind: r.serviceWorkerRegistrationScope ? "persistent (service worker)" : "non-persistent",
+    scope: r.serviceWorkerRegistrationScope,
+    timestamp: r.timestamp ? `${new Date(r.timestamp).toLocaleString()} (${r.timestamp})` : "",
+    read: r.read,
+    tag: r.tag,
+    origin: r.origin,
+    baseDomain: r.baseDomain,
+    userContextId: r.userContextId || "",
+    navigate: r.navigate,
+    icon: r.icon,
+    lang: r.lang,
+    dir: r.dir === "auto" ? "" : r.dir,
+    silent: r.silent || "",
+    requireInteraction: r.requireInteraction || "",
+    actions: r.actions?.length ? r.actions : "",
+    dataSerialized: r.dataSerialized,
+  });
+
+  const card = (r, isPrivate) => {
+    const c = el("div", "card");
+    const title = el("div", "title", r.title || "(no title)");
+    title.append(el("span", `badge ${isPrivate ? "pb" : "normal"}`, isPrivate ? "inPrivate" : "normal"));
+    if (!r.read) title.append(el("span", "badge unread", "unread"));
+    c.append(title, el("div", "body", r.body ?? ""));
+    const dl = el("dl");
+    for (const [k, v] of Object.entries(fieldsOf(r))) {
+      if (v === "" || v === null || v === undefined) continue;
+      dl.append(el("dt", "", k), el("dd", "", fmt(v)));
+    }
+    const raw = el("details", "raw");
+    raw.append(el("summary", "", "Raw record"), el("pre", "", JSON.stringify(r, null, 2)));
+    c.append(dl, raw);
+    return c;
+  };
+
+  const section = (list, isPrivate) => {
+    const s = el("section", `history ${isPrivate ? "private" : "normal"}`);
+    const h = el("h2", "", isPrivate ? "Private windows (inPrivate)" : "Normal windows");
+    h.append(el("span", "count", list ? `${list.length} record${list.length === 1 ? "" : "s"}` : "not read"));
+    s.append(h, el("p", "sub", isPrivate
+      ? "In memory only. Erased when the last private window closes."
+      : "Saved in notificationhistory.json in the profile."));
+    if (!list) {
+      s.append(el("p", "empty", isPrivate
+        ? "No private window was open when the snippet ran. Open one (Ctrl+Shift+P), keep it open and run the snippet again."
+        : "No normal window was open when the snippet ran."));
+    } else if (!list.length) {
+      s.append(el("p", "empty", "No records."));
+    } else {
+      const grid = el("div", "grid");
+      for (const r of list) grid.append(card(r, isPrivate));
+      s.append(grid);
+    }
+    return s;
+  };
+
+  const render = result => {
+    const parts = [];
+    if (!result.enabled) {
+      parts.push(el("div", "warn", "browser.notificationHistory.enabled is false: Firefox records nothing new. Set it to true in about:config."));
+    }
+    parts.push(section(result.public, false), section(result.private, true));
+    out.replaceChildren(...parts);
+    const scope = result.origin ? `origin ${result.origin}` : "all sites";
+    statusEl.textContent = `Read ${new Date(result.readAt).toLocaleTimeString()}, ${scope}`;
+  };
+
+  $("paste").addEventListener("click", async () => {
+    let text;
+    try {
+      text = await navigator.clipboard.readText();
+    } catch (e) {
+      showMsg({
+        title: "Could not read the clipboard", error: true,
+        steps: ["Allow clipboard access for this site when Firefox asks (the Paste button).", "Press Paste result again."],
+        note: errText(e),
+      });
+      return;
+    }
+    let result;
+    try {
+      result = JSON.parse(text);
+    } catch {}
+    if (!result || result[MARK] !== 1) {
+      showMsg({
+        title: "The clipboard has no history result", error: true,
+        steps: ["Press Copy snippet.", "Run it in the Browser Console (Ctrl+Shift+J).", "Press Paste result right after, before copying anything else."],
+      });
+      return;
+    }
+    render(result);
+  });
+</script>
+</body>
+</html>
