@@ -83,6 +83,7 @@
 
 <div>
   <button id="perm">Configure</button>  <label style="margin-left:1rem">Delay <input id="delay" type="number" min="0" value="0" style="width:4rem"> s</label>
+  <label style="margin-left:1rem">Count <select id="count"><option>1</option><option>2</option><option>3</option><option>5</option><option>10</option></select></label>
   <a class="linkbtn ff-only" href="notificationsstorage/" style="float:right" title="Persistent notifications stored by Firefox for this origin (notificationstore.json)">Notification storage →</a>
 </div>
 
@@ -239,15 +240,19 @@
       log(`${label}: NOT scheduled, permission is "${"Notification" in window ? Notification.permission : "unavailable"}". Press "Configure" first.`);
       return;
     }
-    const id = nextId();
     const seconds = Math.max(0, Number(delayEl.value) || 0);
-    log(`${label} #${id}: fires in ${seconds} s`);
-    setTimeout(() => {
-      Promise.resolve()
-        .then(() => action(id))
-        .then(() => log(`${label} #${id}: sent`))
-        .catch(e => log(`${label} #${id}: ERROR ${errText(e)}`));
-    }, seconds * 1000);
+    const count = Math.max(1, Number(countEl.value) || 1);
+    // Each of the count notifications gets its own ID, so they are told apart in the toasts and the log.
+    for (let i = 0; i < count; i++) {
+      const id = nextId();
+      log(`${label} #${id}: fires in ${seconds} s`);
+      setTimeout(() => {
+        Promise.resolve()
+          .then(() => action(id))
+          .then(() => log(`${label} #${id}: sent`))
+          .catch(e => log(`${label} #${id}: ERROR ${errText(e)}`));
+      }, seconds * 1000);
+    }
   };
 
   const pageNotify = (title, options) => id => {
