@@ -279,12 +279,15 @@
       "win.gBrowser.selectedTab = win.gBrowser.addTab(PathUtils.toFileURI(path), {",
       "  triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),",
       "});",
+      // Close the Browser Console once the tab is open, as the read snippet does.
+      'ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs")',
+      '  .setTimeout(() => Services.wm.getMostRecentWindow("devtools:webconsole")?.close(), 500);',
     ].join("\n"),
     title: "Snippet copied to the clipboard",
     after: [
       "Press Ctrl+Shift+J to open the Browser Console.",
       "Press Ctrl+V to paste the snippet, then Enter.",
-      "notificationhistory.json opens in a new tab.",
+      "notificationhistory.json opens in a new tab and the console closes.",
     ],
     note: "Only the normal history is in this file; the private one stays in memory. If the file does not exist yet, the tab shows a file-not-found error.",
     short: "Snippet copied. Run it in the Browser Console (Ctrl+Shift+J) to open notificationhistory.json in a tab.",
