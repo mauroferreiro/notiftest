@@ -79,6 +79,7 @@
 
 <div>
   <button id="perm" class="ff-only">Configure</button>  <label style="margin-left:1rem">Delay <input id="delay" type="number" min="0" value="0" style="width:4rem"> s</label>
+  <label style="margin-left:1rem">Count <select id="count"><option>1</option><option>2</option><option>3</option><option>5</option><option>10</option></select></label>
   <a class="linkbtn ff-only" href="notificationsstorage/" style="float:right" title="Persistent notifications stored by Firefox for this origin (notificationstore.json)">Notification storage →</a>
 </div>
 
@@ -162,6 +163,15 @@
   delayEl.addEventListener("input", () => {
     try { localStorage.setItem("notiftest.delay", delayEl.value); } catch {}
   });
+  // How many notifications each button click sends (remembered like the delay).
+  const countEl = $("count");
+  try {
+    const saved = localStorage.getItem("notiftest.count");
+    if (saved && [...countEl.options].some(o => o.value === saved)) countEl.value = saved;
+  } catch {}
+  countEl.addEventListener("change", () => {
+    try { localStorage.setItem("notiftest.count", countEl.value); } catch {}
+  });
   const base = location.origin + "/opened.html?";
 
   if (!("Notification" in window) || !("serviceWorker" in navigator)) {
@@ -196,35 +206,53 @@
     ff = register("ff/sw-empty.js", { scope: "/ff/" }, "ff/sw-empty.js");
   };
 
+  // Every notification gets an incremental ID, put at the start of its title ("#12 Page") and in the log, so each
+  // one can be told apart. It keeps counting across reloads and tabs of this browser (localStorage).
+  let seq = 0;
+  const nextId = () => {
+    try { seq = Math.max(seq, Number(localStorage.getItem("notiftest.seq")) || 0); } catch {}
+    seq += 1;
+    try { localStorage.setItem("notiftest.seq", String(seq)); } catch {}
+    return seq;
+  };
+  const titled = (id, title) => `#${id} ${title}`;
+
   // The countdown starts at the click. Permission is checked at the click so the user sees why nothing shows.
   // needsPermission is false for pushes: the toast shows in the subscribed Firefox, so this browser needs no permission.
+  // action is called with the ID of this notification, to build its title.
   const schedule = (label, navigate, action, data, expected, needsPermission = true) => {
     if (needsPermission && (!("Notification" in window) || Notification.permission !== "granted")) {
       log(`${label}: NOT scheduled, permission is "${"Notification" in window ? Notification.permission : "unavailable"}". Press "Configure" first.`);
       return;
     }
     const seconds = Math.max(0, Number(delayEl.value) || 0);
-    log(`${label}: fires in ${seconds} s`);
-    setTimeout(() => {
-      Promise.resolve()
-        .then(action)
-        .then(() => log(`${label}: sent`))
-        .catch(e => log(`${label}: ERROR ${errText(e)}`));
-    }, seconds * 1000);
+    const count = Math.max(1, Number(countEl.value) || 1);
+    // Each of the count notifications gets its own ID, so they are told apart in the toasts and the log.
+    for (let i = 0; i < count; i++) {
+      const id = nextId();
+      log(`${label} #${id}: fires in ${seconds} s`);
+      setTimeout(() => {
+        Promise.resolve()
+          .then(() => action(id))
+          .then(() => log(`${label} #${id}: sent`))
+          .catch(e => log(`${label} #${id}: ERROR ${errText(e)}`));
+      }, seconds * 1000);
+    }
   };
 
-  const pageNotify = (title, options) => () => {
-    const n = new Notification(title, options);
-    n.onshow = () => log(`${title}: shown`);
-    n.onerror = () => log(`${title}: error event`);
-    n.onclick = () => log(`${title}: click event received by the PAGE`);
+  const pageNotify = (title, options) => id => {
+    const full = titled(id, title);
+    const n = new Notification(full, options);
+    n.onshow = () => log(`${full}: shown`);
+    n.onerror = () => log(`${full}: error event`);
+    n.onclick = () => log(`${full}: click event received by the PAGE`);
     return n;
   };
 
-  const swNotify = (regPromise, title, options) => async () => {
+  const swNotify = (regPromise, title, options) => async id => {
     const reg = await regPromise;
     if (!reg) throw new Error('service worker not registered, press "Configure" first');
-    return reg.showNotification(title, options);
+    return reg.showNotification(titled(id, title), options);
   };
 
   const worker = new Worker("notification-worker.js");
@@ -399,7 +427,7 @@
     null, "click event in the PAGE, nothing opened");
 
   $("worker").onclick = () => schedule("worker", null,
-    () => worker.postMessage({ title: "Worker", options: { body: "no navigate" } }),
+    id => worker.postMessage({ title: titled(id, "Worker"), options: { body: "no navigate" } }),
     null, "click event in the WORKER, nothing opened");
 
   // data differs from navigate, so the opened page shows whether the SW (data) or navigate won.
@@ -425,15 +453,15 @@
   };
   // Sends a Web Push through the local push server. The subscribed Firefox shows it from the service worker of the
   // target: "root" (sw.js) or "ff" (ff/sw-empty.js, no click handler).
-  const pushSend = (target, title, body, url) => async () => {
-    const data = await pushRequest("/send", { target, title, body, url });
+  const pushSend = (target, title, body, url) => async id => {
+    const data = await pushRequest("/send", { target, title: titled(id, title || "Push test"), body, url });
     if (data.status < 200 || data.status >= 300) throw new Error(`push service answered ${data.status}`);
   };
   // The encrypted push for the "Copy command" buttons: { endpoint, authorization (VAPID header), body (Uint8Array) }.
   // The push server encrypts and signs it, since it holds the VAPID key. (This is the only part of "Copy command"
   // that differs between the local page and the one hosted on Quick.)
   const preparePush = async (target, title, body, url) => {
-    const data = await pushRequest("/command", { target, title, body, url });
+    const data = await pushRequest("/command", { target, title: titled(nextId(), title), body, url });
     return { endpoint: data.endpoint, authorization: data.authorization, body: Uint8Array.from(atob(data.body), c => c.charCodeAt(0)) };
   };
   // Copies a terminal command that sends the same push without a second browser (see pushcommand.js).
