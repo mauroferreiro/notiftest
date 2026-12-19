@@ -76,8 +76,15 @@
   details.raw pre { margin: .5rem 0 0; padding: .6rem .8rem; border-radius: 8px; background: #8882; overflow: auto; max-height: 18rem;
                     font-family: ui-monospace, Consolas, monospace; font-size: .78rem; white-space: pre-wrap; word-break: break-all; }
   .note { margin-top: 2rem; font-size: .85rem; opacity: .7; }
-  .live { font-size: .85rem; font-weight: 500; color: #058b00; }
-  @media (prefers-color-scheme: dark) { .live { color: #54ffbd; } }
+  /* Banner shown after Mark read / Delete copy their snippet; the next paste on the page hides it. */
+  #banner { position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); width: min(46rem, 92vw); box-sizing: border-box;
+            display: flex; gap: .8rem; align-items: center; padding: .7rem .9rem .7rem 1.1rem; border-radius: 12px;
+            background: #0060df; color: #fff; box-shadow: 0 6px 24px #0005; font-size: .92rem; z-index: 10; }
+  #banner[hidden] { display: none; }
+  #banner .text { flex: 1; line-height: 1.45; }
+  #banner kbd { font-family: ui-monospace, Consolas, monospace; font-size: .85em; padding: .05rem .35rem; border-radius: 5px; background: #fff3; }
+  #banner button { padding: .2rem .6rem; background: transparent; box-shadow: none; font-size: 1.1rem; line-height: 1; }
+  #banner button:hover { background: #fff3; }
 </style>
 </head>
 <body>
@@ -90,9 +97,8 @@
 <h1>Notification history</h1>
 <p class="intro">What Firefox keeps in the notification history (<code>browser.notificationHistory.enabled</code>), split into the history of
   normal windows (<code>notificationhistory.json</code> in the profile) and the history of private windows (memory only, erased when the last
-  private window closes). Web pages cannot read it, so <b>Turn on live updates</b> copies a snippet to run once in the Browser Console:
-  it gives this page a <code>window.notifHistory</code> that reads the history directly, and the page refreshes on every change, until
-  Firefox closes.</p>
+  private window closes). Web pages cannot read it, so a snippet reads it from the Browser Console and copies it to the clipboard; then
+  <b>Ctrl+V</b> on this page (or <b>Paste result</b>) shows it here.</p>
 
 <div class="bar">
   <button id="bridgeOn" title="Copies a snippet that connects this page to the history until Firefox closes">Turn on live updates</button>
@@ -119,7 +125,12 @@
   </div>
 </dialog>
 
-<div id="out"><p class="empty">Nothing read yet. Press <b>Turn on live updates</b> and run the snippet in the Browser Console.</p></div>
+<div id="banner" role="status" hidden>
+  <span class="text" id="bannerText"></span>
+  <button type="button" id="bannerClose" aria-label="Close">✕</button>
+</div>
+
+<div id="out"><p class="empty">Nothing read yet. Press <b>Copy snippet</b>, run it in the Browser Console, then press <b>Ctrl+V</b> here (or <b>Paste result</b>).</p></div>
 
 <p class="note">The private history is only reachable through a private window, so it shows only while one is open. Private records carry
   <code>^privateBrowsingId=1</code> in <code>origin</code>; the filter of this page uses <code>originNoSuffix</code>, so it finds both. A container
@@ -239,21 +250,17 @@
     }
   };
 
-  // Copies a snippet and shows how to run it. `action` is the action's snippet, or undefined for a plain read.
-  const copySnippet = (origin, action) => copyWithSteps({
-    code: snippet(origin, action),
-    title: action ? `Snippet copied: ${action.label}` : "Snippet copied to the clipboard",
+  // Copies the read snippet and shows how to run it.
+  const copySnippet = origin => copyWithSteps({
+    code: snippet(origin),
+    title: "Snippet copied to the clipboard",
     after: [
       "Press Ctrl+Shift+J to open the Browser Console.",
-      action
-        ? "Paste the snippet and press Enter. It applies the change, then reads the history again and copies it."
-        : "Paste the snippet and press Enter. It answers with how many records it copied.",
-      "Come back here and press Paste result.",
+      "Paste the snippet and press Enter. It answers with how many records it copied.",
+      "Come back here and press Ctrl+V (or Paste result).",
     ],
-    note: action
-      ? `The change goes to the ${action.private ? "private" : "normal"} history, so a ${action.private ? "private" : "normal"} window must be open while the snippet runs.`
-      : "To read the private history, keep a private window (Ctrl+Shift+P) open while the snippet runs.",
-    short: `${action ? `Snippet copied (${action.label})` : "Snippet copied"}. Run it in the Browser Console (Ctrl+Shift+J), then press Paste result.`,
+    note: "To read the private history, keep a private window (Ctrl+Shift+P) open while the snippet runs.",
+    short: "Snippet copied. Run it in the Browser Console (Ctrl+Shift+J), then press Ctrl+V here.",
   });
 
   $("copySnippet").addEventListener("click", () => copySnippet($("allSites").checked ? null : location.origin));
@@ -282,6 +289,30 @@
   // The origin of the last pasted result: an action reads the history again with it, so the view keeps its filter.
   let shownOrigin = null;
 
+  const banner = $("banner");
+  $("bannerClose").addEventListener("click", () => { banner.hidden = true; });
+  const key = k => el("kbd", "", k);
+
+  // Mark read / Delete: copy the snippet and say what to do in the banner, with no dialog. If the copy fails, the
+  // dialog shows the snippet so it can be copied by hand.
+  const copyAction = async (origin, action) => {
+    const code = snippet(origin, action);
+    try {
+      await navigator.clipboard.writeText(code);
+    } catch (e) {
+      showMsg({
+        title: "Could not copy the snippet", error: true,
+        steps: ["Copy the snippet below by hand.", "Press Ctrl+Shift+J, paste it there and press Enter.", "Come back here and press Ctrl+V."],
+        note: errText(e), code, openSnippet: true,
+      });
+      return;
+    }
+    $("bannerText").replaceChildren(
+      `Snippet copied (${action.label}). Open the Browser Console (`, key("Ctrl+Shift+J"), "), press ", key("Ctrl+V"),
+      " and Enter there, then come back and press ", key("Ctrl+V"), " on this page to refresh.");
+    banner.hidden = false;
+  };
+
   // Marks records read, or deletes them after a confirmation. `records` are the cards' records, all from one history.
   const act = (method, records, isPrivate) => {
     const n = records.length;
@@ -292,7 +323,7 @@
       const where = isPrivate ? "the private history" : "the normal history (notificationhistory.json)";
       if (!confirm(`Delete ${which} from ${where}?\n\nThe snippet deletes it for good: Firefox's Undo lasts 10 seconds and only in its own UI.`)) return;
     }
-    copySnippet(shownOrigin, {
+    copyAction(shownOrigin, {
       method,
       private: isPrivate,
       ids: records.map(r => r.id),
@@ -395,15 +426,48 @@
     }
     parts.push(section(result.public, false), section(result.private, true));
     out.replaceChildren(...parts);
+    banner.hidden = true;
     shownOrigin = result.origin;
     const scope = result.origin ? `origin ${result.origin}` : "all sites";
     statusEl.textContent = `Read ${new Date(result.readAt).toLocaleTimeString()}, ${scope}`;
   };
 
-  // On a reload with live updates on, the frame script defined notifHistory before this script ran, so the
-  // notifhistorybridge event was missed: start from what is there.
-  showBridgeState();
-  liveRead();
+  const showPasted = text => {
+    let result;
+    try {
+      result = JSON.parse(text);
+    } catch {}
+    if (!result || result[MARK] !== 1) {
+      showMsg({
+        title: "The clipboard has no history result", error: true,
+        steps: ["Press Copy snippet.", "Run it in the Browser Console (Ctrl+Shift+J).", "Press Ctrl+V here (or Paste result) right after, before copying anything else."],
+      });
+      return;
+    }
+    render(result);
+  };
+
+  $("paste").addEventListener("click", async () => {
+    let text;
+    try {
+      text = await navigator.clipboard.readText();
+    } catch (e) {
+      showMsg({
+        title: "Could not read the clipboard", error: true,
+        steps: ["Press Ctrl+V on this page instead, or allow clipboard access when Firefox asks (the Paste button)."],
+        note: errText(e),
+      });
+      return;
+    }
+    showPasted(text);
+  });
+
+  // Ctrl+V anywhere on the page does the same as Paste result, without asking for clipboard access.
+  document.addEventListener("paste", e => {
+    if ($("msgBox").open) $("msgBox").close();
+    e.preventDefault();
+    showPasted(e.clipboardData.getData("text/plain"));
+  });
 </script>
 </body>
 </html>
