@@ -84,7 +84,10 @@
     <summary class="status">Show the snippet</summary>
     <pre id="snippetText"></pre>
   </details>
-  <div class="actions"><button id="msgClose" autofocus>Got it</button></div>
+  <div class="actions">
+    <label class="opt" id="hideStepsLabel" style="float:left; margin-top:.5rem; font-size:.9rem"><input type="checkbox" id="hideSteps" /> Don't show this again</label>
+    <button id="msgClose" autofocus>Got it</button>
+  </div>
 </dialog>
 
 <div id="out"></div>
@@ -194,13 +197,31 @@
         "win.gBrowser.selectedTab = win.gBrowser.addTab(PathUtils.toFileURI(path), {",
         "  triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),",
         "});",
+        // Close the Browser Console (window type devtools:webconsole) once the tab is open. The short delay lets
+        // the console finish printing; on an error the snippet never gets here and it stays open.
+        'ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs")',
+        '  .setTimeout(() => Services.wm.getMostRecentWindow("devtools:webconsole")?.close(), 500);',
       ].join("\n"),
       done: "If the file does not exist yet, the tab shows a file-not-found error.",
     },
   };
   const msgBox = $("msgBox");
   $("msgClose").addEventListener("click", () => msgBox.close());
-  const showMsg = ({ title, error, steps, note, code, openSnippet }) => {
+  // "Don't show this again" hides the steps shown after a successful copy (errors always show). Same localStorage
+  // key as the history page, so one tick hides the steps on every page of this site.
+  const HIDE_KEY = "notiftest.hideSteps";
+  const stepsHidden = () => { try { return localStorage.getItem(HIDE_KEY) === "1"; } catch { return false; } };
+  const setStepsHidden = hide => {
+    try { hide ? localStorage.setItem(HIDE_KEY, "1") : localStorage.removeItem(HIDE_KEY); } catch {}
+  };
+  $("hideSteps").addEventListener("change", e => setStepsHidden(e.target.checked));
+  // The status line is rewritten every second by refresh(), so the "steps hidden" line goes in its own span.
+  const copyStatus = el("span", "status");
+  statusEl.after(copyStatus);
+
+  const showMsg = ({ title, error, steps, note, code, openSnippet, canHide }) => {
+    $("hideStepsLabel").hidden = !canHide;
+    $("hideSteps").checked = stepsHidden();
     $("msgTitle").textContent = title;
     $("msgTitle").className = error ? "error" : "";
     $("msgSteps").replaceChildren(...steps.map(s => el("li", "", s)));
@@ -214,15 +235,29 @@
       const { code, done } = snippets[btn.dataset.snippet];
       try {
         await navigator.clipboard.writeText(code);
-        showMsg({
+        const msg = {
           title: "Snippet copied to the clipboard",
           steps: [
             "Press Ctrl+Shift+J to open the Browser Console.",
             "Press Ctrl+V to paste the snippet, then Enter.",
-            "notificationstore.json opens in a new tab.",
+            "notificationstore.json opens in a new tab and the console closes.",
           ],
-          note: done, code, openSnippet: false,
-        });
+          note: done, code, openSnippet: false, canHide: true,
+        };
+        if (stepsHidden()) {
+          copyStatus.replaceChildren("Snippet copied. Run it in the Browser Console (Ctrl+Shift+J) to open notificationstore.json in a tab. ");
+          const again = el("a", "", "Show the steps again");
+          again.href = "#";
+          again.addEventListener("click", ev => {
+            ev.preventDefault();
+            setStepsHidden(false);
+            showMsg(msg);
+          });
+          copyStatus.append(again);
+          return;
+        }
+        copyStatus.replaceChildren();
+        showMsg(msg);
       } catch (e) {
         showMsg({
           title: "Could not copy the snippet", error: true,

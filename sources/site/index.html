@@ -79,9 +79,11 @@
 
 <div>
   <button id="perm" class="ff-only">Configure</button>  <label style="margin-left:1rem">Delay <input id="delay" type="number" min="0" value="0" style="width:4rem"> s</label>
-  <label style="margin-left:1rem">Count <select id="count"><option>1</option><option>2</option><option>3</option><option>5</option><option>10</option></select></label>
-  <a class="linkbtn ff-only" href="notificationhistory/" style="float:right; margin-left:.5rem" title="Notification history kept by Firefox, normal and private windows apart (read from the Browser Console)">Notification history →</a>
-  <a class="linkbtn ff-only" href="notificationsstorage/" style="float:right" title="Persistent notifications stored by Firefox for this origin (notificationstore.json)">Notification storage →</a>
+  <label style="margin-left:1rem">Count <input id="count" type="number" min="1" step="1" inputmode="numeric" value="1" style="width:4rem"></label>
+</div>
+<div class="ff-only" style="margin-top:.6rem">
+  <a class="linkbtn" href="notificationsstorage/" title="Persistent notifications stored by Firefox for this origin (notificationstore.json)">Notification storage →</a>
+  <a class="linkbtn" href="notificationhistory/" style="margin-left:.5rem" title="Notification history kept by Firefox, normal and private windows apart (read from the Browser Console)">Notification history →</a>
 </div>
 
 <section class="group ff-only">
@@ -166,11 +168,13 @@
   });
   // How many notifications each button click sends (remembered like the delay).
   const countEl = $("count");
-  try {
-    const saved = localStorage.getItem("notiftest.count");
-    if (saved && [...countEl.options].some(o => o.value === saved)) countEl.value = saved;
-  } catch {}
-  countEl.addEventListener("change", () => {
+  try { countEl.value = localStorage.getItem("notiftest.count") ?? countEl.value; } catch {}
+  // Whole numbers only: typing or pasting anything but digits (".", ",", "e", "-", "+") is refused.
+  countEl.addEventListener("beforeinput", e => {
+    const text = e.data ?? e.dataTransfer?.getData("text") ?? "";
+    if (/\D/.test(text)) e.preventDefault();
+  });
+  countEl.addEventListener("input", () => {
     try { localStorage.setItem("notiftest.count", countEl.value); } catch {}
   });
   const base = location.origin + "/opened.html?";
@@ -200,8 +204,14 @@
       .then(waitActive)
       .catch(e => { log(`${label} registration failed: ${errText(e)}`); return null; });
 
-  // Registered only when "Configure" is pressed (registering again returns the same registration).
-  let root, ff;
+  // Registered only when "Configure" is pressed (registering again returns the same registration). After a reload the
+  // registrations of an earlier "Configure" are still there, so they are picked up here without registering anew;
+  // otherwise the buttons would say "not registered" until Configure is pressed again in this page load.
+  const existing = scope => !navigator.serviceWorker ? Promise.resolve(null)
+    : navigator.serviceWorker.getRegistration(scope)
+      .then(r => r ? (r.active ? r : waitActive(r)) : null)
+      .catch(() => null);
+  let root = existing("/"), ff = existing("/ff/");
   const registerAll = () => {
     root = register("sw.js", undefined, "sw.js");
     ff = register("ff/sw-empty.js", { scope: "/ff/" }, "ff/sw-empty.js");
@@ -227,7 +237,7 @@
       return;
     }
     const seconds = Math.max(0, Number(delayEl.value) || 0);
-    const count = Math.max(1, Number(countEl.value) || 1);
+    const count = Math.max(1, Math.floor(Number(countEl.value)) || 1);
     // Each of the count notifications gets its own ID, so they are told apart in the toasts and the log.
     for (let i = 0; i < count; i++) {
       const id = nextId();
