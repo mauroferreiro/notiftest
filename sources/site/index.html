@@ -89,6 +89,7 @@
   <a class="linkbtn" href="notificationsstorage/" title="Persistent notifications stored by Firefox for this origin (notificationstore.json)">Notification storage →</a>
   <a class="linkbtn" href="notificationhistory/" style="margin-left:.5rem" title="Notification history kept by Firefox, normal and private windows apart (read from the Browser Console)">Notification history →</a>
 </div>
+<div id="origins" style="margin-top:.6rem; font-size:.9rem" hidden></div>
 
 <section class="group ff-only">
   <h2>Non-persistent</h2>
@@ -139,6 +140,24 @@
   if (!navigator.userAgent.includes("Firefox")) {
     document.querySelectorAll(".ff-only").forEach(el => { el.hidden = true; });
     document.querySelectorAll(".other-only").forEach(el => { el.hidden = false; });
+  }
+  // On Quick the same page is deployed to <name>, <name>-b, <name>-c and <name>-d: four origins, so notifications
+  // from several sites can be tested. Each origin needs its own Configure (permission, workers, push pairing).
+  {
+    const m = location.hostname.match(/^(.+?)(?:-([b-d]))?(\.quick\.mozilla\.cloud)$/);
+    if (m) {
+      const box = document.getElementById("origins");
+      box.append("Same page on other origins (Configure each one): ");
+      for (const s of ["", "b", "c", "d"]) {
+        const host = m[1] + (s ? "-" + s : "") + m[3];
+        const el = document.createElement(host === location.hostname ? "b" : "a");
+        el.textContent = s ? s.toUpperCase() : "A";
+        el.title = host;
+        if (el.tagName === "A") { el.href = `https://${host}/`; el.target = "_blank"; }
+        box.append(el, " ");
+      }
+      box.hidden = false;
+    }
   }
   // The module sets window.notiftestReady when it starts. If it never does, or something fails before, say why.
   const scriptFailed = what => {
